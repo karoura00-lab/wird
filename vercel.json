@@ -1,27 +1,28 @@
 {
   "rewrites": [
     {
+      "source": "/download",
+      "destination": "/download.html"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "/api/[...path]"
     },
     {
       "source": "/admin",
       "destination": "/admin.html"
-    },
-    {
-      "source": "/privacy",
-      "destination": "/privacy.html"
-    },
-    {
-      "source": "/terms",
-      "destination": "/terms.html"
-    },
-    {
-      "source": "/download",
-      "destination": "/download.html"
     }
   ],
   "headers": [
+    {
+      "source": "/download.html",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
     {
       "source": "/wird.apk",
       "headers": [
@@ -79,10 +80,6 @@
     {
       "path": "/api/push/run?window=90",
       "schedule": "30 18 * * *"
-    },
-    {
-      "path": "/api/push/run?window=150",
-      "schedule": "30 6 * * *"
     }
   ]
 }
