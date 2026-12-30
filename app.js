@@ -469,21 +469,14 @@ function stopListening() {
 
 async function render() {
   stopListening();
-  const raw = (location.hash || '#/').replace('#', '') || '/';
-  const route = raw.split('?')[0];
-  const params = new URLSearchParams(raw.split('?')[1] || '');
+  const route = (location.hash || '#/').replace('#', '') || '/';
   if (route === '/signin') return renderAuth('signin');
   if (route === '/signup') return renderAuth('signup');
-  // استرجاع الباسورد لازم يشتغل قبل تسجيل الدخول
-  if (route === '/forgot') return renderForgot();
-  if (route === '/reset') return renderReset(params.get('t') || '');
   if (!ME) return renderAuth('signin');
   if (route === '/setup') return renderSetup();
   if (route === '/session') return renderSessionRoute();
   if (route === '/progress') return renderProgress();
   if (route === '/plus') return renderPlus();
-  if (route === '/settings') return renderSettings();
-
   return renderHome();
 }
 
@@ -508,8 +501,7 @@ function renderAuth(mode) {
     <p class="small muted">
       ${signup ? 'عندك حساب؟ <a href="#/signin">ادخل</a>' : 'ما عندكش حساب؟ <a href="#/signup">اعمل حساب</a>'}
     </p>
-    ${signup ? '' : `<p class="small"><a href="#/forgot" id="forgotLink">نسيت الباسورد؟</a></p>
-    <div class="card tight small muted">
+    ${signup ? '' : `<div class="card tight small muted">
       <b>للتجربة:</b> demo@wird.app / wird12345
     </div>`}`;
 
@@ -599,7 +591,7 @@ async function renderHome() {
       شارك وِرد مع حد
     </button>
     <div id="reminderSlot"></div>
-    <p class="small muted"><a href="#/setup">غيّر السورة أو الورد</a> · <a href="#/settings">الإعدادات</a></p>`;
+    <p class="small muted"><a href="#/setup">غيّر السورة أو الورد</a></p>`;
   const shareBtn = view.querySelector('#shareBtn');
   if (shareBtn) shareBtn.addEventListener('click', shareApp);
   if (online()) {
@@ -1009,6 +1001,10 @@ async function renderPlus() {
         <p class="small muted">بيفتح صفحة الدفع في تاب جديد. بعد ما تخلص، ارجع هنا واكتب رقم العملية.</p>
 
         <h2 style="margin-top:22px">٢. اكتب رقم عملية التحويل أو ارفع صورة الإيصال</h2>
+        <label for="senderNameInput">الاسم اللي حوّلت بيه</label>
+        <input id="senderNameInput" autocomplete="name" required>
+        <label for="senderPhoneInput">رقم الموبايل اللي حوّلت منه</label>
+        <input id="senderPhoneInput" type="tel" inputmode="tel" dir="ltr" required>
         <label for="refInput">رقم العملية</label>
         <input id="refInput" placeholder="مثال: 123456789" autocomplete="off">
         <label for="receiptInput">أو صورة الإيصال</label>
@@ -1043,6 +1039,12 @@ async function renderPlus() {
     send.addEventListener('click', async () => {
       const err = view.querySelector('#plusErr');
       const reference = (view.querySelector('#refInput').value || '').trim();
+      const sName = (view.querySelector('#senderNameInput').value || '').trim();
+      const sPhone = (view.querySelector('#senderPhoneInput').value || '').trim();
+      if (sName.length < 3 || sPhone.replace(/\D/g, '').length < 8) {
+        err.textContent = 'اكتب الاسم ورقم الموبايل اللي حوّلت بيهم.';
+        return;
+      }
       if (!reference && !receiptData) {
         err.textContent = 'اكتب رقم العملية أو ارفع صورة الإيصال.';
         return;
@@ -1050,7 +1052,9 @@ async function renderPlus() {
       send.disabled = true;
       err.textContent = '';
       try {
-        await api('plus/request', { method: 'POST', body: { reference, receipt: receiptData } });
+        await api('plus/request', { method: 'POST', body: { reference, receipt: receiptData,
+          senderName: (view.querySelector('#senderNameInput').value || '').trim(),
+          senderPhone: (view.querySelector('#senderPhoneInput').value || '').trim() } });
         await renderPlus();
       } catch (ex) {
         err.textContent = ex.message;
@@ -1087,136 +1091,6 @@ function TOAST(msg) {
   document.body.appendChild(el);
   requestAnimationFrame(() => el.classList.add('show'));
   setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 300); }, 2600);
-}
-
-// --------------------------------------------------- استرجاع الباسورد
-async function renderForgot() {
-  ME = null;
-  setNav();
-  view.innerHTML = `
-    <h1>نسيت الباسورد</h1>
-    <p class="muted">اكتب إيميلك، وطلبك هيوصل للإدارة وهي اللي هتبعتلك لينك إعادة تعيين كلمة السر.</p>
-    <form class="card" id="forgotForm">
-      <label for="email">الإيميل</label>
-      <input id="email" type="email" autocomplete="email" required>
-      <p class="err" id="err"></p>
-      <button class="btn" type="submit">اطلب استرجاع</button>
-    </form>
-    <p class="small muted"><a href="#/signin">رجوع للدخول</a></p>`;
-  view.querySelector('#forgotForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const err = view.querySelector('#err');
-    const btn = view.querySelector('#forgotForm button');
-    err.textContent = '';
-    btn.disabled = true;
-    try {
-      await api('reset/start', { method: 'POST', body: { email: view.querySelector('#email').value.trim() } });
-      view.innerHTML = `
-        <h1>طلبك وصل</h1>
-        <div class="card">
-          <p>لو الإيميل ده عنده حساب في وِرد، الإدارة هتراجع الطلب وتبعتلك لينك إعادة تعيين كلمة السر على نفس الإيميل.</p>
-          <p class="small muted">اللينك صالح لمدة ساعة، وبيشتغل مرة واحدة. لو محتاج تسترجع بسرعة، كلّم الدعم على <a href="mailto:fatmaabdelfatah349@gmail.com">fatmaabdelfatah349@gmail.com</a>.</p>
-        </div>
-        <p class="small"><a href="#/signin">رجوع للدخول</a></p>`;
-    } catch (ex) {
-      err.textContent = ex.message;
-      btn.disabled = false;
-    }
-  });
-}
-
-async function renderReset(token) {
-  ME = null;
-  setNav();
-  if (!token) {
-    view.innerHTML = `<h1>لينك غير صحيح</h1><div class="card"><p>اللينك ناقص. اطلب لينك جديد.</p></div>
-      <p class="small"><a href="#/forgot">نسيت الباسورد</a></p>`;
-    return;
-  }
-  view.innerHTML = `
-    <h1>كلمة سر جديدة</h1>
-    <p class="muted">اكتب كلمة السر الجديدة مرتين.</p>
-    <form class="card" id="resetForm">
-      <label for="pw1">كلمة السر الجديدة</label>
-      <input id="pw1" type="password" autocomplete="new-password" required minlength="8">
-      <label for="pw2">تاني مرة</label>
-      <input id="pw2" type="password" autocomplete="new-password" required minlength="8">
-      <p class="err" id="err"></p>
-      <button class="btn" type="submit">غيّر كلمة السر</button>
-      <p class="small muted">٨ حروف على الأقل.</p>
-    </form>`;
-  view.querySelector('#resetForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const err = view.querySelector('#err');
-    const btn = view.querySelector('#resetForm button');
-    const pw1 = view.querySelector('#pw1').value;
-    const pw2 = view.querySelector('#pw2').value;
-    err.textContent = '';
-    if (pw1.length < 8) { err.textContent = 'كلمة السر لازم ٨ حروف على الأقل.'; return; }
-    if (pw1 !== pw2) { err.textContent = 'الكلمتين مش زي بعض.'; return; }
-    btn.disabled = true;
-    try {
-      await api('reset/complete', { method: 'POST', body: { token, password: pw1 } });
-      view.innerHTML = `
-        <h1>اتغيرت ✓</h1>
-        <div class="card"><p>كلمة السر اتغيرت، وكل الأجهزة اللي كانت داخلة اتقفلت. ادخل بكلمة السر الجديدة.</p></div>
-        <a class="btn" href="#/signin">ادخل</a>`;
-    } catch (ex) {
-      err.textContent = ex.message;
-      btn.disabled = false;
-    }
-  });
-}
-
-// --------------------------------------------------------------- الإعدادات
-async function renderSettings() {
-  view.innerHTML = `<div class="loading">لحظة…</div>`;
-  let st = null;
-  try { st = await api(`plus/state?off=${OFF}`); } catch (e) { st = null; }
-  const premium = !!(st && st.premium);
-  view.innerHTML = `
-    <h1>الإعدادات</h1>
-    <div class="card">
-      <div class="plusRow"><b>الإيميل</b><span>${esc(ME ? ME.email : '')}</span></div>
-      <div class="plusRow"><b>الحساب</b><span>${premium ? 'وِرد بلس ✓' : 'مجاني'}</span></div>
-      <div class="plusRow"><b>القارئ</b><span>${esc((st && st.reciter) === 'ar.alafasy' ? 'مشاري العفاسي' : 'القارئ اللي اخترته')}</span></div>
-      ${premium ? '' : '<a class="btn ghost small" href="#/plus" style="margin-top:10px">افتح وِرد بلس</a>'}
-    </div>
-
-    <div class="card">
-      <b>امسح حسابي</b>
-      <p class="small muted">بيمسح حسابك وكل حاجة فيه نهائيًا: تقدمك في الحفظ، مراجعاتك، اشتراك الإشعارات، وطلب بلس لو موجود. مفيش رجوع بعد كده.</p>
-      <label for="delPw">اكتب الباسورد عشان تتأكد</label>
-      <input id="delPw" type="password" autocomplete="current-password">
-      <p class="err" id="delErr"></p>
-      <button class="btn danger" id="delBtn" type="button">امسح حسابي نهائيًا</button>
-    </div>
-
-    <p class="small muted"><a href="#/">رجوع للورد</a> · <a href="/privacy">سياسة الخصوصية</a> · <a href="/terms">شروط الاستخدام</a></p>`;
-
-  const btn = view.querySelector('#delBtn');
-  btn.addEventListener('click', async () => {
-    const err = view.querySelector('#delErr');
-    const pw = view.querySelector('#delPw').value;
-    err.textContent = '';
-    if (!pw) { err.textContent = 'اكتب الباسورد الأول.'; return; }
-    if (!confirm('متأكد؟ الحساب والتقدم هيتمسحوا نهائيًا.')) return;
-    btn.disabled = true;
-    try {
-      await api('account/delete', { method: 'POST', body: { password: pw } });
-      ME = null;
-      try { localStorage.removeItem('wird:me'); } catch (e) {}
-      try { const reg = await navigator.serviceWorker?.getRegistration(); } catch (e) {}
-      view.innerHTML = `
-        <h1>اتمسح</h1>
-        <div class="card"><p>حسابك وكل حاجة فيه اتمسحت. لو حبيت ترجع تاني، اعمل حساب جديد في أي وقت.</p></div>
-        <a class="btn" href="#/signup">حساب جديد</a>`;
-      setNav();
-    } catch (ex) {
-      err.textContent = ex.message;
-      btn.disabled = false;
-    }
-  });
 }
 
 async function renderProgress() {
