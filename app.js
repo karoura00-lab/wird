@@ -1095,12 +1095,12 @@ async function renderForgot() {
   setNav();
   view.innerHTML = `
     <h1>نسيت الباسورد</h1>
-    <p class="muted">اكتب إيميلك، ولو عنده حساب هيوصلك لينك لإعادة تعيين كلمة السر.</p>
+    <p class="muted">اكتب إيميلك، وطلبك هيوصل للإدارة وهي اللي هتبعتلك لينك إعادة تعيين كلمة السر.</p>
     <form class="card" id="forgotForm">
       <label for="email">الإيميل</label>
       <input id="email" type="email" autocomplete="email" required>
       <p class="err" id="err"></p>
-      <button class="btn" type="submit">ابعتلي لينك</button>
+      <button class="btn" type="submit">اطلب استرجاع</button>
     </form>
     <p class="small muted"><a href="#/signin">رجوع للدخول</a></p>`;
   view.querySelector('#forgotForm').addEventListener('submit', async (e) => {
@@ -1112,10 +1112,10 @@ async function renderForgot() {
     try {
       await api('reset/start', { method: 'POST', body: { email: view.querySelector('#email').value.trim() } });
       view.innerHTML = `
-        <h1>بص على إيميلك</h1>
+        <h1>طلبك وصل</h1>
         <div class="card">
-          <p>لو الإيميل ده عنده حساب في وِرد، هيوصلك لينك لإعادة تعيين كلمة السر خلال دقيقة.</p>
-          <p class="small muted">اللينك صالح لمدة ساعة، وبيشتغل مرة واحدة. لو ماجاتش، بص في السبام أو جرّب تاني.</p>
+          <p>لو الإيميل ده عنده حساب في وِرد، الإدارة هتراجع الطلب وتبعتلك لينك إعادة تعيين كلمة السر على نفس الإيميل.</p>
+          <p class="small muted">اللينك صالح لمدة ساعة، وبيشتغل مرة واحدة. لو محتاج تسترجع بسرعة، كلّم الدعم على <a href="mailto:fatmaabdelfatah349@gmail.com">fatmaabdelfatah349@gmail.com</a>.</p>
         </div>
         <p class="small"><a href="#/signin">رجوع للدخول</a></p>`;
     } catch (ex) {
