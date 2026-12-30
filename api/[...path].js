@@ -13,6 +13,7 @@ import {
   adminConfigured, checkPassword, isAdmin, adminCookieValue, ADMIN_COOKIE, COOKIE_ATTRS,
 } from '../lib/admin.js';
 import { PLUS, PLUS_FEATURES, localDay } from '../lib/plus.js';
+import { sendMail, mailReady } from '../lib/mail.js';
 
 const COOKIE = 'wird_session';
 const MAX_AGE = 60 * 60 * 24 * 60;
@@ -111,6 +112,23 @@ function planCard(plan, rows) {
   };
 }
 
+// تذكير متأخر: لو حد فتح التطبيق والوقت بتاعه فات النهاردة وما اتبعتش، بيتبعت دلوقتي.
+// مرة كل ٥ دقايق على الأكثر في نفس النسخة، ومابيكررش لأن فيه حماية ٢٠ ساعة.
+let lastPushTick = 0;
+async function maybeTickPush(res) {
+  if (!pushReady()) return;
+  const now = Date.now();
+  if (now - lastPushTick < 5 * 60 * 1000) { res.setHeader('x-push-tick', 'throttled'); return; }
+  lastPushTick = now;
+  try {
+    const out = await Promise.race([
+      runDueReminders(new Date(), 720),
+      new Promise((r) => setTimeout(() => r(null), 2500)),
+    ]);
+    if (out) res.setHeader('x-push-tick', `checked=${out.checked};sent=${out.sent}`);
+  } catch (e) { /* التذكير ما يعطّلش فتح التطبيق */ }
+}
+
 export default async function handler(req, res) {
   const route = String(req.url || '').split('?')[0].replace(/^\/api\/?/, '').replace(/\/$/, '');
   const url = new URL(req.url, 'http://x');
@@ -159,6 +177,76 @@ export default async function handler(req, res) {
           id: Number(user.id), email: user.email, name: user.name,
           premium: !!user.premium, reciter: user.reciter || 'ar.alafasy',
         },
+      });
+    }
+
+    // ------------------------------------------------- استرجاع الباسورد
+    // الرد واحد دايمًا، سواء الإيميل متسجل أو لأ — عشان ما نكشفش مين عنده حساب.
+    if (route === 'reset/start' && method === 'POST') {
+      const b = await readBody(req);
+      const email = String(b.email || '').trim().toLowerCase();
+      const user = EMAIL_RE.test(email)
+        ? await one('SELECT id, email, name FROM users WHERE email = $1', [email])
+        : null;
+      if (!user) return json(res, 200, { ok: true });
+      const token = crypto.randomBytes(32).toString('hex');
+      const expires = new Date(Date.now() + 60 * 60 * 1000);
+      await q('UPDATE resets SET used_at = now() WHERE user_id = $1 AND used_at IS NULL', [user.id]);
+      await q(
+        `INSERT INTO resets (token_hash, user_id, expires_at, handoff_token) VALUES ($1,$2,$3,$4)`,
+        [hashToken(token), user.id, expires, token]);
+      const link = `https://wird-iota-ten.vercel.app/#/reset?t=${token}`;
+      const mail = await sendMail({
+        to: user.email,
+        subject: 'إعادة تعيين كلمة السر في وِرد',
+        text: `أهلاً ${user.name || ''},\n\nلإعادة تعيين كلمة السر افتح اللينك ده خلال ساعة:\n${link}\n\nلو ما طلبتش ده، تجاهل الرسالة — كلمة سرك ما اتغيرتش.\n\nوِرد`,
+        html: `<div dir="rtl" style="font-family:system-ui,sans-serif;line-height:1.9">
+          <p>أهلاً ${String(user.name || '').replace(/[<>&]/g, '')},</p>
+          <p>لإعادة تعيين كلمة السر، افتح اللينك ده خلال ساعة من دلوقتي:</p>
+          <p><a href="${link}">إعادة تعيين كلمة السر</a></p>
+          <p style="color:#666;font-size:13px">لو ما طلبتش ده، تجاهل الرسالة — كلمة سرك ما اتغيرتش.</p>
+          <p style="color:#666;font-size:13px">وِرد</p></div>`,
+      });
+      return json(res, 200, { ok: true, mail: mail.ok ? 'sent' : (mail.reason === 'no-provider' ? 'no-provider' : 'failed') });
+    }
+
+    if (route === 'reset/complete' && method === 'POST') {
+      const b = await readBody(req);
+      const token = String(b.token || '').trim();
+      const password = String(b.password || '');
+      if (token.length < 20) return fail(res, 400, 'اللينك مش صحيح');
+      if (password.length < 8) return fail(res, 400, 'كلمة السر لازم ٨ حروف على الأقل', 'password');
+      const row = await one(
+        `SELECT token_hash, user_id, expires_at, used_at FROM resets WHERE token_hash = $1`,
+        [hashToken(token)]);
+      if (!row || row.used_at || new Date(row.expires_at) <= new Date()) {
+        return fail(res, 400, 'اللينك انتهى أو اتستخدم قبل كده. اطلب لينك جديد.');
+      }
+      const salt = crypto.randomBytes(16).toString('hex');
+      await q('UPDATE users SET password_hash = $2 WHERE id = $1',
+        [row.user_id, `${salt}:${await hashPassword(password, salt)}`]);
+      await q('UPDATE resets SET used_at = now(), handoff_token = NULL WHERE token_hash = $1', [row.token_hash]);
+      // كل الجلسات القديمة تتقفل بعد تغيير كلمة السر
+      await q('DELETE FROM sessions WHERE user_id = $1', [row.user_id]);
+      return json(res, 200, { ok: true });
+    }
+
+    if (route === 'admin/resets' && method === 'GET') {
+      if (!isAdmin(req.headers.cookie)) return fail(res, 401, 'ادخل بكلمة السر الأول');
+      const rows = await q(
+        `SELECT r.id_user AS user_id, r.handoff_token, r.created_at, r.expires_at, u.email
+           FROM (SELECT user_id AS id_user, handoff_token, created_at, expires_at, used_at
+                   FROM resets WHERE used_at IS NULL AND expires_at > now() AND handoff_token IS NOT NULL
+                  ORDER BY created_at DESC LIMIT 20) r
+           JOIN users u ON u.id = r.id_user`);
+      return json(res, 200, {
+        mailReady: mailReady(),
+        resets: rows.map((r) => ({
+          email: r.email,
+          createdAt: r.created_at,
+          expiresAt: r.expires_at,
+          link: `https://wird-iota-ten.vercel.app/#/reset?t=${r.handoff_token}`,
+        })),
       });
     }
 
@@ -245,6 +333,20 @@ export default async function handler(req, res) {
     // مسارات الأدمن ليها حارسها الخاص (كوكي الأدمن)، مش جلسة المستخدم
     if (!user && !route.startsWith('admin/')) return fail(res, 401, 'لازم تسجل الدخول الأول');
 
+    // مسح الحساب: بيمسح كل حاجة بتخص المستخدم (كل الجداول مربوطة بـON DELETE CASCADE)
+    if (route === 'account/delete' && method === 'POST') {
+      const b = await readBody(req);
+      const password = String(b.password || '');
+      const full = await one('SELECT id, password_hash FROM users WHERE id = $1', [user.id]);
+      const [salt, stored] = String(full.password_hash).split(':');
+      if (!safeEqual(await hashPassword(password, salt), stored)) {
+        return fail(res, 401, 'الباسورد غلط', 'password');
+      }
+      await q('DELETE FROM users WHERE id = $1', [user.id]);
+      res.setHeader('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
+      return json(res, 200, { ok: true });
+    }
+
     if (route === 'me' && method === 'GET') {
       return json(res, 200, {
         user: {
@@ -262,6 +364,7 @@ export default async function handler(req, res) {
     const start = dayStart(Number.isFinite(off) ? off : 0);
 
     if (route === 'state' && method === 'GET') {
+      await maybeTickPush(res);
       const plan = await loadPlan(user.id);
       if (!plan) return json(res, 200, { user: { id: Number(user.id), name: user.name }, plan: null, next: { kind: 'setup' } });
       const rows = await loadVerses(plan, start);
