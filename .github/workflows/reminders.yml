@@ -1,7 +1,7 @@
 name: wird-reminders
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "*/10 * * * *"
   workflow_dispatch: {}
 jobs:
   ping:
@@ -9,6 +9,5 @@ jobs:
     steps:
       - name: Ask the app to send any due reminders
         run: |
-          code=$(curl -sS -o out.json -w '%{http_code}' -X POST "https://wird-iota-ten.vercel.app/api/push/run" -H "x-cron-key: ${{ secrets.CRON_SECRET }}")
-          echo "status $code"
+          curl -sS -X POST "https://wird-iota-ten.vercel.app/api/push/run?key=3fb76c66154a0d173da50e0477298aa5" -o out.json -w '%{http_code}\n'
           head -c 600 out.json

@@ -14,6 +14,16 @@
 <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
+<div id="dlbar" class="dlbar" hidden>
+  <div class="dlbarIn">
+    <div class="dlbarText">
+      <b>حمّل وِرد على موبايلك</b>
+      <small id="dlbarHint"></small>
+    </div>
+    <a class="dlbarBtn" id="dlbarBtn" href="/wird.apk" download="wird.apk">حمّل التطبيق</a>
+    <button class="dlbarX" id="dlbarX" type="button" aria-label="اقفل">×</button>
+  </div>
+</div>
 <header class="top">
   <a class="brand" href="#/">
     <span class="mark" aria-hidden="true">
@@ -36,6 +46,43 @@
   <p>وِرد — من مشاريع فاطمة عبد الفتاح</p>
 </footer>
 <audio id="player" preload="none"></audio>
+<script>
+// بار تحميل التطبيق: بيظهر في أول زيارة بس، ولو اتقفل مابيرجعش.
+// الدالة مكشوفة عشان نقدر نجرّبها بأجهزة مختلفة من غير ما نغيّر المتصفح.
+window.renderDlbar = function (ua) {
+  var bar = document.getElementById('dlbar');
+  var hint = document.getElementById('dlbarHint');
+  var btn = document.getElementById('dlbarBtn');
+  ua = ua || navigator.userAgent || '';
+  var isAndroid = /Android/i.test(ua);
+  var isIOS = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  if (isIOS) {
+    btn.style.display = 'none';
+    hint.textContent = 'من سفاري: مشاركة ← إضافة إلى الشاشة الرئيسية.';
+  } else if (isAndroid) {
+    btn.style.display = '';
+    btn.textContent = 'حمّل التطبيق (APK)';
+    hint.textContent = 'أو ثبّته من المتصفح: كروم ← إضافة إلى الشاشة الرئيسية.';
+  } else {
+    btn.style.display = '';
+    btn.textContent = 'حمّل التطبيق (APK)';
+    hint.textContent = 'ملف أندرويد. على الآيفون: من سفاري ← مشاركة ← إضافة إلى الشاشة الرئيسية.';
+  }
+  return { android: isAndroid, ios: isIOS };
+};
+
+(function () {
+  try {
+    if (localStorage.getItem('wird:dlbar') === 'closed') return;
+  } catch (e) {}
+  window.renderDlbar();
+  document.getElementById('dlbar').hidden = false;
+  document.getElementById('dlbarX').addEventListener('click', function () {
+    document.getElementById('dlbar').hidden = true;
+    try { localStorage.setItem('wird:dlbar', 'closed'); } catch (e) {}
+  });
+})();
+</script>
 <script src="/app.js" type="module"></script>
 </body>
 </html>

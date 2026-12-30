@@ -3,12 +3,16 @@
 import crypto from 'node:crypto';
 import { q, one, ensureSchema } from '../lib/db.js';
 import {
-  surahList, surah, surahShort, verse, basmala, reciter, schedule, buildNext, progressSummary, toAr,
+  surahList, surah, surahShort, verse, basmala, reciter, schedule, buildNext, progressSummary, toAr, RECITERS,
 } from '../lib/engine.js';
 import {
   pushReady, publicKey, saveSubscription, dropSubscription, listSubscriptions,
   sendToUser, runDueReminders, todaySummary, reminderText,
 } from '../lib/push.js';
+import {
+  adminConfigured, checkPassword, isAdmin, adminCookieValue, ADMIN_COOKIE, COOKIE_ATTRS,
+} from '../lib/admin.js';
+import { PLUS, PLUS_FEATURES, localDay } from '../lib/plus.js';
 
 const COOKIE = 'wird_session';
 const MAX_AGE = 60 * 60 * 24 * 60;
@@ -57,7 +61,8 @@ async function currentUser(req) {
   const token = cookies(req.headers.cookie)[COOKIE];
   if (!token) return null;
   return one(
-    `SELECT u.id, u.email, u.name FROM sessions s JOIN users u ON u.id = s.user_id
+    `SELECT u.id, u.email, u.name, u.premium, u.premium_since, u.reciter
+       FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = $1 AND s.expires_at > now()`, [hashToken(token)]);
 }
 
@@ -127,19 +132,19 @@ export default async function handler(req, res) {
       }
       const salt = crypto.randomBytes(16).toString('hex');
       const user = await one(
-        'INSERT INTO users (email, name, password_hash) VALUES ($1,$2,$3) RETURNING id, email, name',
+        'INSERT INTO users (email, name, password_hash) VALUES ($1,$2,$3) RETURNING id, email, name, premium, reciter',
         [email, name, `${salt}:${await hashPassword(password, salt)}`]);
       const token = crypto.randomBytes(32).toString('hex');
       await q('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1,$2,$3)',
         [hashToken(token), user.id, new Date(Date.now() + MAX_AGE * 1000)]);
       res.setHeader('Set-Cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${MAX_AGE}${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`);
-      return json(res, 201, { user: { id: Number(user.id), email: user.email, name: user.name } });
+      return json(res, 201, { user: { id: Number(user.id), email: user.email, name: user.name, premium: !!user.premium, reciter: user.reciter || 'ar.alafasy' } });
     }
 
     if (route === 'signin' && method === 'POST') {
       const b = await readBody(req);
       const email = String(b.email || '').trim().toLowerCase();
-      const user = await one('SELECT id, email, name, password_hash FROM users WHERE email = $1', [email]);
+      const user = await one('SELECT id, email, name, password_hash, premium, reciter FROM users WHERE email = $1', [email]);
       if (!user) return fail(res, 401, 'الإيميل أو الباسورد غلط');
       const [salt, stored] = String(user.password_hash).split(':');
       if (!safeEqual(await hashPassword(String(b.password || ''), salt), stored)) {
@@ -149,7 +154,12 @@ export default async function handler(req, res) {
       await q('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1,$2,$3)',
         [hashToken(token), user.id, new Date(Date.now() + MAX_AGE * 1000)]);
       res.setHeader('Set-Cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${MAX_AGE}${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`);
-      return json(res, 200, { user: { id: Number(user.id), email: user.email, name: user.name } });
+      return json(res, 200, {
+        user: {
+          id: Number(user.id), email: user.email, name: user.name,
+          premium: !!user.premium, reciter: user.reciter || 'ar.alafasy',
+        },
+      });
     }
 
     if (route === 'signout' && method === 'POST') {
@@ -163,20 +173,89 @@ export default async function handler(req, res) {
     if (route === 'push/run' && (method === 'POST' || method === 'GET')) {
       const secret = process.env.CRON_SECRET;
       const given = url.searchParams.get('key') || req.headers['x-cron-key'];
-      if (secret && given !== secret) return fail(res, 401, 'no');
+      const fromVercelCron = req.headers['x-vercel-cron'] !== undefined;
+      if (secret && given !== secret && !fromVercelCron) return fail(res, 401, 'no');
       if (!pushReady()) return fail(res, 500, 'VAPID مش مظبوط');
-      return json(res, 200, await runDueReminders());
+      const windowMinutes = Number(url.searchParams.get('window') || 0);
+      return json(res, 200, await runDueReminders(new Date(), Number.isFinite(windowMinutes) ? windowMinutes : 0));
+    }
+
+    // ------------------------------------------------------------------ admin
+    if (route === 'admin/login' && method === 'POST') {
+      const b = await readBody(req);
+      if (!adminConfigured()) return fail(res, 503, 'صفحة الأدمن مش مظبوطة');
+      if (!checkPassword(b.password)) return fail(res, 401, 'الباسورد غلط');
+      res.setHeader('Set-Cookie', `${ADMIN_COOKIE}=${adminCookieValue()}; ${COOKIE_ATTRS}`);
+      return json(res, 200, { ok: true });
+    }
+
+    if (route === 'admin/logout' && method === 'POST') {
+      res.setHeader('Set-Cookie', `${ADMIN_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
+      return json(res, 200, { ok: true });
+    }
+
+    if (route === 'admin/users' && method === 'GET') {
+      if (!isAdmin(req.headers.cookie)) return fail(res, 401, 'ادخل بكلمة السر الأول');
+      const term = String(url.searchParams.get('q') || '').trim();
+      const sortKey = String(url.searchParams.get('sort') || 'created_at');
+      const dir = String(url.searchParams.get('dir') || 'desc') === 'asc' ? 'ASC' : 'DESC';
+      const sortable = {
+        email: 'u.email',
+        created_at: 'u.created_at',
+        last_activity: 'last_activity',
+        verses_done: 'verses_done',
+        grades_count: 'grades_count',
+      };
+      const orderBy = sortable[sortKey] || 'u.created_at';
+
+      const rows = await q(
+        `SELECT u.id, u.email, u.name, u.created_at,
+                (SELECT max(g.created_at) FROM grades g WHERE g.user_id = u.id) AS last_activity,
+                (SELECT max(s.created_at) FROM sessions s WHERE s.user_id = u.id) AS last_login,
+                (SELECT count(*) FROM verses v WHERE v.user_id = u.id AND v.introduced_at IS NOT NULL)::int AS verses_done,
+                (SELECT count(*) FROM grades g WHERE g.user_id = u.id)::int AS grades_count,
+                (SELECT p.surah FROM plans p WHERE p.user_id = u.id AND p.active = true ORDER BY p.id DESC LIMIT 1) AS surah
+           FROM users u
+          WHERE ($1 = '' OR u.email ILIKE '%' || $1 || '%' OR u.name ILIKE '%' || $1 || '%')
+          ORDER BY ${orderBy} ${dir} NULLS LAST
+          LIMIT 500`, [term]);
+
+      const totals = await one(
+        `SELECT (SELECT count(*) FROM users)::int AS users,
+                (SELECT count(DISTINCT g.user_id) FROM grades g WHERE g.created_at > now() - interval '7 days')::int AS active7,
+                (SELECT count(*) FROM plans WHERE active = true)::int AS plans`);
+
+      return json(res, 200, {
+        totals,
+        users: rows.map((r) => ({
+          id: Number(r.id),
+          email: r.email,
+          name: r.name,
+          created_at: r.created_at,
+          last_login: r.last_login,
+          last_activity: r.last_activity,
+          verses_done: r.verses_done,
+          grades_count: r.grades_count,
+          surah: r.surah ? surahShort(r.surah) : null,
+        })),
+      });
     }
 
     const user = await currentUser(req);
-    if (!user) return fail(res, 401, 'لازم تسجل الدخول الأول');
+    // مسارات الأدمن ليها حارسها الخاص (كوكي الأدمن)، مش جلسة المستخدم
+    if (!user && !route.startsWith('admin/')) return fail(res, 401, 'لازم تسجل الدخول الأول');
 
     if (route === 'me' && method === 'GET') {
-      return json(res, 200, { user: { id: Number(user.id), email: user.email, name: user.name } });
+      return json(res, 200, {
+        user: {
+          id: Number(user.id), email: user.email, name: user.name,
+          premium: !!user.premium, reciter: user.reciter || 'ar.alafasy',
+        },
+      });
     }
 
     if (route === 'surahs' && method === 'GET') {
-      return json(res, 200, { surahs: surahList(), reciter });
+      return json(res, 200, { surahs: surahList(), reciter, reciters: RECITERS });
     }
 
     const off = Number(url.searchParams.get('off'));
@@ -189,7 +268,7 @@ export default async function handler(req, res) {
       return json(res, 200, {
         user: { id: Number(user.id), name: user.name },
         plan: planCard(plan, rows),
-        next: buildNext({ plan, rows }),
+        next: buildNext({ plan, rows, maxNew: user.premium ? 0 : PLUS.freeNewVerses, reciter: user.reciter || undefined }),
         progress: progressSummary({ plan, rows }),
       });
     }
@@ -198,12 +277,166 @@ export default async function handler(req, res) {
       const plan = await loadPlan(user.id);
       if (!plan) return json(res, 200, { next: { kind: 'setup' } });
       const rows = await loadVerses(plan, start);
-      const next = buildNext({ plan, rows });
+      const next = buildNext({ plan, rows, maxNew: user.premium ? 0 : PLUS.freeNewVerses, reciter: user.reciter || undefined });
       if (next.kind === 'new' && next.verse && !next.previous) {
         next.surahBasmala = basmala(plan.surah);
       }
       if (next.kind === 'new' && next.previous) next.previousBasmala = null;
       return json(res, 200, { next, plan: planCard(plan, rows) });
+    }
+
+    if (route === 'reciter' && method === 'POST') {
+      if (!user.premium) return fail(res, 402, 'اختيار القارئ في وِرد بلس', 'plus');
+      const b = await readBody(req);
+      const id = String(b.id || '');
+      if (!RECITERS.some((r) => r.id === id)) return fail(res, 400, 'قارئ غير معروف');
+      await q('UPDATE users SET reciter = $2 WHERE id = $1', [user.id, id]);
+      return json(res, 200, { ok: true, reciter: id });
+    }
+
+    // تحليل مفصّل: لكل آية حالتها، وسجل الالتزام آخر ٣٠ يوم. لبلس بس.
+    if (route === 'progress/detail' && method === 'GET') {
+      if (!user.premium) return fail(res, 402, 'تحليل التقدم المفصّل في وِرد بلس', 'plus');
+      const plan = await loadPlan(user.id);
+      if (!plan) return json(res, 200, { verses: [], days: [] });
+      const rows = await loadVerses(plan, start);
+      const days = await q(
+        `SELECT to_char(g.created_at::date, 'YYYY-MM-DD') AS day,
+                count(*)::int AS n,
+                count(*) FILTER (WHERE g.grade = 'solid')::int AS solid,
+                count(*) FILTER (WHERE g.grade = 'shaky')::int AS shaky,
+                count(*) FILTER (WHERE g.grade = 'forgot')::int AS forgot
+           FROM grades g WHERE g.user_id = $1 AND g.created_at > now() - interval '30 days'
+          GROUP BY 1 ORDER BY 1 DESC`, [user.id]);
+      return json(res, 200, {
+        verses: rows.map((r) => ({
+          ayah: r.ayah,
+          introduced: !!r.introduced_at,
+          strength: Math.round(Number(r.strength || 0) * 100),
+          dueAt: r.due_at,
+          reps: Number(r.reps || 0),
+          lapses: Number(r.lapses || 0),
+          lastSeen: r.last_seen,
+        })),
+        days,
+      });
+    }
+
+    // ------------------------------------------------------------- وِرد بلس
+    if (route === 'plus/state' && method === 'GET') {
+      const off = Number(url.searchParams.get('off'));
+      const day = localDay(Number.isFinite(off) ? off : 0);
+      const listens = await one(
+        'SELECT n FROM usage_daily WHERE user_id = $1 AND day = $2 AND kind = $3',
+        [user.id, day, 'listen']);
+      const pending = await one(
+        `SELECT id, status, created_at AS "createdAt", amount, reference FROM plus_requests
+          WHERE user_id = $1 ORDER BY id DESC LIMIT 1`, [user.id]);
+      return json(res, 200, {
+        premium: !!user.premium,
+        premiumSince: user.premium_since,
+        price: PLUS.price,
+        payUrl: PLUS.payUrl,
+        payHandle: PLUS.payHandle,
+        features: PLUS_FEATURES,
+        freeListens: PLUS.freeListens,
+        freeNewVerses: PLUS.freeNewVerses,
+        listensToday: listens ? Number(listens.n) : 0,
+        listensLeft: user.premium ? null : Math.max(0, PLUS.freeListens - (listens ? Number(listens.n) : 0)),
+        pending: pending || null,
+        reciter: user.reciter || 'ar.alafasy',
+      });
+    }
+
+    if (route === 'plus/request' && method === 'POST') {
+      if (user.premium) return fail(res, 409, 'حسابك بلس بالفعل');
+      const b = await readBody(req);
+      const reference = String(b.reference || '').trim().slice(0, 120);
+      const receipt = typeof b.receipt === 'string' ? b.receipt : '';
+      if (!reference && !receipt) return fail(res, 400, 'اكتب رقم العملية أو ارفع صورة الإيصال');
+      if (receipt && !/^data:image\/(png|jpeg|jpg|webp);base64,/.test(receipt)) {
+        return fail(res, 400, 'الصورة لازم تكون صورة إيصال');
+      }
+      if (receipt.length > 900000) return fail(res, 413, 'الصورة كبيرة — صوّرها تاني بجودة أقل');
+      const already = await one(
+        `SELECT id FROM plus_requests WHERE user_id = $1 AND status = 'pending'`, [user.id]);
+      if (already) return fail(res, 409, 'عندك طلب مستني التفعيل بالفعل');
+      const row = await one(
+        `INSERT INTO plus_requests (user_id, email, amount, reference, receipt)
+         VALUES ($1,$2,$3,$4,$5) RETURNING id, created_at`,
+        [user.id, user.email, PLUS.price, reference || null, receipt || null]);
+      return json(res, 201, { ok: true, request: { id: Number(row.id), status: 'pending', createdAt: row.created_at } });
+    }
+
+    // كل تسميع بالتقييم التلقائي بيتحسب هنا: ٣ في اليوم مجانًا، وبلا حد في بلس.
+    if (route === 'listen/start' && method === 'POST') {
+      if (user.premium) return json(res, 200, { ok: true, premium: true, left: null });
+      const b = await readBody(req);
+      const off = Number(b.off);
+      const day = localDay(Number.isFinite(off) ? off : 0);
+      const row = await one(
+        `INSERT INTO usage_daily (user_id, day, kind, n) VALUES ($1,$2,'listen',1)
+         ON CONFLICT (user_id, day, kind) DO UPDATE SET n = usage_daily.n + 1
+         RETURNING n`, [user.id, day]);
+      const used = Number(row.n);
+      if (used > PLUS.freeListens) {
+        return json(res, 402, {
+          error: 'خلصت مرات «سمّع» المجانية النهاردة',
+          plus: true, used, limit: PLUS.freeListens,
+        });
+      }
+      return json(res, 200, { ok: true, premium: false, used, left: PLUS.freeListens - used });
+    }
+
+    if (route === 'admin/plus' && method === 'GET') {
+      if (!isAdmin(req.headers.cookie)) return fail(res, 401, 'ادخل بكلمة السر الأول');
+      const status = ['pending', 'active', 'rejected', 'all'].includes(String(url.searchParams.get('status')))
+        ? String(url.searchParams.get('status')) : 'pending';
+      const rows = await q(
+        `SELECT p.id, p.email, p.amount, p.reference, p.receipt, p.status, p.created_at, p.decided_at,
+                u.premium, u.premium_since
+           FROM plus_requests p JOIN users u ON u.id = p.user_id
+          ${status === 'all' ? '' : 'WHERE p.status = $1'}
+          ORDER BY p.created_at DESC LIMIT 200`, status === 'all' ? [] : [status]);
+      return json(res, 200, {
+        requests: rows.map((r) => ({
+          id: Number(r.id), email: r.email, amount: Number(r.amount),
+          reference: r.reference, receipt: r.receipt ? 'yes' : null,
+          status: r.status, createdAt: r.created_at, decidedAt: r.decided_at,
+          premium: !!r.premium,
+        })),
+      });
+    }
+
+    if (route === 'admin/plus/receipt' && method === 'GET') {
+      if (!isAdmin(req.headers.cookie)) return fail(res, 401, 'ادخل بكلمة السر الأول');
+      const id = Number(url.searchParams.get('id'));
+      const row = await one('SELECT receipt FROM plus_requests WHERE id = $1', [id]);
+      if (!row || !row.receipt) return fail(res, 404, 'مفيش صورة');
+      const m = /^data:(image\/[a-z]+);base64,(.*)$/.exec(row.receipt);
+      if (!m) return fail(res, 404, 'صورة غير صالحة');
+      res.statusCode = 200;
+      res.setHeader('Content-Type', m[1]);
+      res.setHeader('Cache-Control', 'no-store');
+      return res.end(Buffer.from(m[2], 'base64'));
+    }
+
+    if (route === 'admin/plus/decide' && method === 'POST') {
+      if (!isAdmin(req.headers.cookie)) return fail(res, 401, 'ادخل بكلمة السر الأول');
+      const b = await readBody(req);
+      const id = Number(b.id);
+      const action = b.action === 'activate' ? 'activate' : b.action === 'reject' ? 'reject' : null;
+      if (!id || !action) return fail(res, 400, 'طلب غير مكتمل');
+      const row = await one('SELECT id, user_id, status FROM plus_requests WHERE id = $1', [id]);
+      if (!row) return fail(res, 404, 'الطلب مش موجود');
+      if (action === 'activate') {
+        await q('UPDATE users SET premium = true, premium_since = COALESCE(premium_since, now()) WHERE id = $1', [row.user_id]);
+        await q(`UPDATE plus_requests SET status = 'active', decided_at = now() WHERE id = $1`, [id]);
+      } else {
+        await q(`UPDATE plus_requests SET status = 'rejected', decided_at = now() WHERE id = $1`, [id]);
+      }
+      const user = await one('SELECT premium FROM users WHERE id = $1', [row.user_id]);
+      return json(res, 200, { ok: true, id, status: action === 'activate' ? 'active' : 'rejected', premium: !!user.premium });
     }
 
     if (route === 'push/key' && method === 'GET') {
@@ -262,7 +495,7 @@ export default async function handler(req, res) {
         plan: planCard(plan, rows),
         savedAt: new Date().toISOString(),
         verses: rows.map((r) => {
-          const v = verse(r.surah, r.ayah);
+          const v = verse(r.surah, r.ayah, user.reciter || undefined);
           return {
             id: Number(r.id), ayah: r.ayah, text: v.text, audio: v.audio,
             surah: r.surah, surahName: v.surahName,
@@ -336,7 +569,7 @@ export default async function handler(req, res) {
       return json(res, 200, {
         ok: true,
         verse: { ayah: row.ayah, strength: Math.round(strength * 100) },
-        next: plan ? buildNext({ plan, rows }) : { kind: 'setup' },
+        next: plan ? buildNext({ plan, rows, maxNew: user.premium ? 0 : PLUS.freeNewVerses, reciter: user.reciter || undefined }) : { kind: 'setup' },
       });
     }
 

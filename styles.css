@@ -287,3 +287,112 @@ input:focus, select:focus { outline: 2px solid var(--gold); outline-offset: 1px;
   color: #6d5423;
   margin: 8px 0 12px;
 }
+
+.toast {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 24px;
+  margin: 0 auto;
+  width: max-content;
+  max-width: 80%;
+  background: var(--ink);
+  color: var(--cream);
+  padding: 10px 18px;
+  border-radius: 999px;
+  font-size: 14px;
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity .2s ease, transform .2s ease;
+  pointer-events: none;
+  z-index: 60;
+}
+.toast.show { opacity: 1; transform: translateY(0); }
+
+/* ---------------------------------------------------------------- سمّع */
+.listenRow { display: flex; gap: 10px; align-items: flex-start; }
+.listenRow > #reveal { flex: 1; align-self: flex-start; padding: 14px 10px; }
+.listenZone { flex: 1; display: flex; }
+.listenZone .listenCard { flex: 1; display: flex; flex-direction: column; gap: 8px; }
+.listenBtn { width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.listenBtn .mic { font-size: 1.05em; }
+.listenHint { font-size: 13px; line-height: 1.7; opacity: .8; margin: 0; }
+.listenNote { font-size: 12px; line-height: 1.7; opacity: .62; margin: 10px 0 0; }
+.listenLive {
+  font-size: 13px; line-height: 1.8; background: rgba(255,255,255,.05);
+  border-radius: 10px; padding: 10px 12px; text-align: right; max-height: 140px; overflow: auto;
+}
+.recDot {
+  display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  background: #d9483b; margin-inline-end: 6px; animation: recPulse 1s infinite;
+}
+@keyframes recPulse { 0%,100% { opacity: 1; } 50% { opacity: .25; } }
+.listenOut { display: grid; gap: 10px; }
+.listenScore { display: flex; align-items: baseline; gap: 10px; justify-content: center; padding-top: 4px; }
+.listenScore b { font-size: 30px; color: var(--gold, #c9a227); }
+.listenScore span { font-size: 13px; opacity: .8; }
+.listenWords {
+  line-height: 2.4; font-size: 20px; text-align: right;
+  font-family: 'Amiri Quran', 'Amiri', serif;
+}
+.listenWords .word { padding: 1px 4px; border-radius: 6px; }
+.listenWords .word.ok { color: #2e7d5b; background: rgba(46,125,91,.14); }
+.listenWords .word.near { color: #a8791a; background: rgba(201,162,39,.18); }
+.listenWords .word.miss { color: #c0392b; background: rgba(192,57,43,.13); text-decoration: underline dotted; }
+.listenLegend { display: flex; gap: 14px; justify-content: center; font-size: 12px; opacity: .8; }
+.listenLegend .lg::before { content: '●'; margin-inline-end: 4px; }
+.listenLegend .lg.ok::before { color: #2e7d5b; }
+.listenLegend .lg.near::before { color: #c9a227; }
+.listenLegend .lg.miss::before { color: #c0392b; }
+.listenCaveat { font-size: 12px; line-height: 1.8; opacity: .75; margin: 0; }
+.listenErr { font-size: 13px; line-height: 1.8; color: #c0392b; }
+.listenHeard summary { font-size: 12px; opacity: .7; cursor: pointer; }
+.listenHeard p { font-size: 14px; line-height: 2; opacity: .85; margin: 6px 0 0; }
+.listenAudio { width: 100%; }
+.autoLine { font-size: 13px; line-height: 1.8; margin: 0 0 10px; opacity: .8; text-align: center; }
+.autoLine.saved { color: #2e7d5b; opacity: .95; }
+.autoLine.failed { color: #c0392b; }
+.listenCaveat { font-size: 11.5px; opacity: .55; }
+
+/* ---------------------------------------------------------------- بلس */
+.goldish { color: #8a6a12; border-color: rgba(201,162,39,.6); }
+.priceCard { text-align: center; padding: 22px 16px; border-radius: 18px;
+  background: linear-gradient(180deg, rgba(201,162,39,.16), rgba(201,162,39,.05));
+  border: 1px solid rgba(201,162,39,.35); margin: 14px 0; }
+.priceNum { font-size: 40px; font-weight: 700; color: #8a6a12; }
+.priceNum small { font-size: 16px; font-weight: 400; }
+.priceNote { font-size: 12.5px; opacity: .7; margin-top: 6px; }
+.plusTable { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.plusTable th { text-align: right; font-size: 12px; opacity: .6; padding: 6px 4px; font-weight: 600; }
+.plusTable td { padding: 9px 4px; border-top: 1px solid rgba(0,0,0,.06); vertical-align: top; }
+.plusTable .freeCol { opacity: .65; }
+.plusTable .plusCol { color: #2e7d5b; font-weight: 600; }
+.plusRow { display: flex; justify-content: space-between; gap: 10px; padding: 9px 0; border-top: 1px solid rgba(0,0,0,.06); font-size: 13.5px; }
+.plusRow:first-child { border-top: 0; }
+.pendingCard { border: 1px solid rgba(201,162,39,.45); background: rgba(201,162,39,.08); }
+.listenLimit { font-size: 13px; line-height: 1.9; color: #8a6a12; margin-bottom: 8px; }
+.toast { position: fixed; bottom: 22px; left: 50%; transform: translate(-50%, 20px); background: #16352b; color: #fff;
+  padding: 10px 16px; border-radius: 999px; font-size: 13px; opacity: 0; transition: all .25s ease; z-index: 50; }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+.dayStrip { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 6px; }
+.dayCell { width: 26px; height: 26px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 12px; background: rgba(0,0,0,.05); color: rgba(0,0,0,.45); }
+.dayCell.on { background: rgba(46,125,91,.18); color: #2e7d5b; font-weight: 600; }
+.detailTable { width: 100%; border-collapse: collapse; font-size: 13px; }
+.detailTable th { text-align: right; font-size: 11.5px; opacity: .6; padding: 6px 4px; }
+.detailTable td { padding: 8px 4px; border-top: 1px solid rgba(0,0,0,.06); }
+.reciterGrid { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.reciter { border: 1px solid rgba(0,0,0,.15); background: transparent; border-radius: 999px; padding: 8px 14px; font: inherit; font-size: 13px; cursor: pointer; }
+.reciter.on { background: #16352b; color: #fff; border-color: #16352b; }
+
+/* ---------------------------------------------------- بار تحميل التطبيق */
+.dlbar { background: #16352b; color: #f7f2e7; padding: 10px 14px; }
+.dlbar[hidden] { display: none; }
+.dlbarIn { display: flex; align-items: center; gap: 12px; max-width: 960px; margin: 0 auto; }
+.dlbarText { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.dlbarText b { font-size: 14px; font-weight: 700; }
+.dlbarText small { font-size: 11.5px; opacity: .8; line-height: 1.5; }
+.dlbarBtn { background: #c9a227; color: #16352b; font-weight: 700; font-size: 13px; padding: 9px 16px;
+  border-radius: 999px; text-decoration: none; white-space: nowrap; }
+.dlbarX { background: transparent; border: 0; color: inherit; font-size: 22px; line-height: 1;
+  opacity: .7; cursor: pointer; padding: 0 2px; }

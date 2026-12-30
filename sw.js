@@ -1,12 +1,12 @@
 // وِرد service worker: the app opens without a connection, keeps the Quran text
 // of the current portion on the device, and lets a session be recorded offline.
-const VERSION = 'wird-v1';
+const VERSION = 'wird-v2';
 const SHELL = `wird-shell-${VERSION}`;
 const DATA = `wird-data-${VERSION}`;
 const MEDIA = `wird-media-${VERSION}`;
 
 const SHELL_FILES = [
-  '/', '/index.html', '/styles.css', '/app.js', '/manifest.webmanifest',
+  '/', '/index.html', '/styles.css', '/app.js', '/listen.js', '/manifest.webmanifest',
   '/offline.html', '/assets/amiri-quran.ttf',
   '/icons/icon-192.png', '/icons/icon-512.png',
   '/icons/icon-maskable-512.png', '/icons/apple-touch-icon.png',
@@ -94,6 +94,10 @@ self.addEventListener('notificationclick', (event) => {
   })());
 });
 
+// The app shell itself must not go stale: a cached app.js would keep serving old
+// code to an installed app. Icons, font and offline.html stay cache-first.
+const ALWAYS_FRESH = new Set(['/app.js', '/listen.js', '/styles.css', '/index.html']);
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return; // grades and sign-in go straight to the network
@@ -122,5 +126,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  if (ALWAYS_FRESH.has(url.pathname)) {
+    event.respondWith(networkFirst(req, SHELL).catch(async () => {
+      const shell = await caches.open(SHELL);
+      return (await shell.match(req)) || new Response('', { status: 504 });
+    }));
+    return;
+  }
   event.respondWith(cacheFirst(req, SHELL).catch(() => new Response('', { status: 504 })));
 });

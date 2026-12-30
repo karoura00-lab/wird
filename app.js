@@ -1,5 +1,7 @@
 // وِرد — the frontend. No Quranic text is produced here: every verse the screen
 // shows arrives from the server, which reads it from data/quran.json.
+import { mountListen } from '/listen.js';
+
 const view = document.getElementById('view');
 const nav = document.getElementById('nav');
 const player = document.getElementById('player');
@@ -240,6 +242,41 @@ function offlineNote() {
 }
 
 
+
+// ------------------------------------------------------------------ sharing
+const SHARE_TEXT = 'وِرد — تحفيظ على مهلك. كل يوم شوية، مش كله مرة واحدة.\nhttps://wird-iota-ten.vercel.app';
+
+function flash(message) {
+  let el = document.querySelector('#toast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'toast';
+    el.className = 'toast';
+    document.body.appendChild(el);
+  }
+  el.textContent = message;
+  el.classList.add('show');
+  clearTimeout(window.__toastT);
+  window.__toastT = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+async function shareApp() {
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: 'وِرد', text: SHARE_TEXT });
+      return;
+    } catch (e) {
+      if (e && e.name === 'AbortError') return; // she closed the sheet
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(SHARE_TEXT);
+    flash('اتنسخ');
+  } catch (e) {
+    flash('اللينك: wird-iota-ten.vercel.app');
+  }
+}
+
 // ------------------------------------------------------------------ reminders
 // A daily reminder at the hour she picks. The browser's own push service does
 // the waking, so it works with the app closed; the server only sends when the
@@ -356,6 +393,7 @@ function setNav() {
   nav.innerHTML = `
     <a class="btn ghost small" href="#/">وردي</a>
     <a class="btn ghost small" href="#/progress">تقدّمي</a>
+    <a class="btn ghost small${ME && ME.premium ? ' goldish' : ''}" href="#/plus">${ME && ME.premium ? 'بلس ✓' : 'بلس'}</a>
     ${INSTALL ? '<button class="btn ghost small" id="install" type="button">تثبيت</button>' : ''}
     <button class="btn ghost small" id="logout" type="button">خروج</button>`;
   const inst = nav.querySelector('#install');
@@ -421,7 +459,16 @@ function wireAudio(root) {
 }
 
 // ------------------------------------------------------------------ views
+let LISTEN_CLEANUP = null;
+function stopListening() {
+  if (typeof LISTEN_CLEANUP === 'function') {
+    try { LISTEN_CLEANUP(); } catch (e) {}
+  }
+  LISTEN_CLEANUP = null;
+}
+
 async function render() {
+  stopListening();
   const route = (location.hash || '#/').replace('#', '') || '/';
   if (route === '/signin') return renderAuth('signin');
   if (route === '/signup') return renderAuth('signup');
@@ -429,6 +476,7 @@ async function render() {
   if (route === '/setup') return renderSetup();
   if (route === '/session') return renderSessionRoute();
   if (route === '/progress') return renderProgress();
+  if (route === '/plus') return renderPlus();
   return renderHome();
 }
 
@@ -535,8 +583,17 @@ async function renderHome() {
       ${p.lines.map((l) => `<div class="line"><span class="dot"></span><span>${esc(l)}</span></div>`).join('')}
       <a class="btn ghost small" href="#/progress" style="margin-top:10px">التفاصيل</a>
     </div>` : ''}
+    <button class="btn gold" id="shareBtn" type="button">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" style="margin-inline-end:6px">
+        <path d="M12 15V4m0 0L8.5 7.5M12 4l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M5 13v5.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+      </svg>
+      شارك وِرد مع حد
+    </button>
     <div id="reminderSlot"></div>
     <p class="small muted"><a href="#/setup">غيّر السورة أو الورد</a></p>`;
+  const shareBtn = view.querySelector('#shareBtn');
+  if (shareBtn) shareBtn.addEventListener('click', shareApp);
   if (online()) {
     reminderCard()
       .then((html) => {
@@ -709,12 +766,19 @@ function drawSession() {
       <div class="stepTitle">٣. خبّيها وقولها</div>
       <p class="stepHint">الآية مخبّية. قولها من حفظك، وبعدين اضغط تشوفها وتقارن.</p>
       ${verseBlock(v, { veiled: !SESSION.revealed })}
-      ${SESSION.revealed ? '' : `<div class="card tight"><button class="btn" id="reveal">خلصت، ورّيني</button></div>`}
-      ${SESSION.revealed ? gradeBlock(v, 'hidden') : ''}`;
+      ${SESSION.revealed ? '' : `<div class="card tight">
+        <div class="listenRow">
+          <button class="btn" id="reveal">خلصت، ورّيني</button>
+          <div id="listenZone" class="listenZone"></div>
+        </div>
+        <p class="listenNote">«سمّع» = التطبيق يسمعك، يقدّر قربك من نص الآية، ويحفظ التقييم. وتقدر تغيّره.</p>
+      </div>`}
+      <div id="gradeZone">${SESSION.revealed ? gradeBlock(v, 'hidden') : ''}</div>`;
     wireAudio(view);
     const rv = view.querySelector('#reveal');
     if (rv) rv.addEventListener('click', () => { SESSION.revealed = true; drawSession(); });
     wireGrades(v, 'hidden');
+    wireListen(v, 'hidden');
     return;
   }
 
@@ -733,6 +797,82 @@ function drawSession() {
   wireGrades(v, 'connect');
 }
 
+// «سمّع»: يفتح الميكروفون، يقارن اللي اتسمع بنص الآية، ويعرض النتيجة كلمة بكلمة.
+// التقييم نفسه بيفضل بإيد المستخدم — التطبيق مابيغيّرش تقييم الآية لوحده.
+function wireListen(v, step) {
+  const zone = view.querySelector('#listenZone');
+  if (!zone) return;
+  LISTEN_CLEANUP = mountListen({
+    root: zone,
+    text: v.text,
+    beforeStart: async () => {
+      if (ME && ME.premium) return { blocked: false };
+      const out = await api('listen/start', { method: 'POST', body: { off: OFF } });
+      if (out && out.ok) {
+        if (typeof out.left === 'number') TOAST(`فاضل لك ${toAr(out.left)} مرات «سمّع» النهاردة`);
+        return { blocked: false };
+      }
+      return { blocked: true, message: 'خلصت مرات «سمّع» المجانية النهاردة. في بلس بلا حد.' };
+    },
+    onHeard: (res) => {
+      SESSION.revealed = true;
+      if (!res) { drawSession(); return; } // مفيش تعرّف على الكلام: نعرض الآية للمقارنة بالإيد
+      const veil = view.querySelector('#veil');
+      if (veil) {
+        veil.classList.add('open');
+        const tag = veil.querySelector('.veilTag');
+        if (tag) tag.remove();
+      }
+      const rv = view.querySelector('#reveal');
+      if (rv) rv.style.display = 'none';
+      LISTEN_CLEANUP = null;
+      autoGrade(v, step, res);
+    },
+  });
+}
+
+// التطبيق بيحسب التقييم من النسبة ويحفظه بنفسه، بنفس منطق المراجعة.
+// التلات أزرار بتفضل ظاهرة: لو التقدير غلط، ضغطة واحدة تغيّره وهو اللي يتحفظ.
+const GRADE_LABEL = { solid: 'جبتها', shaky: 'اتلخبطت شوية', forgot: 'نسيتها' };
+let AUTOG = null;
+
+function advanceSession(out) {
+  AUTOG = null;
+  SESSION = { ...SESSION, next: out.next, step: 0, revealed: false };
+  drawSession();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+async function autoGrade(v, step, res) {
+  const percent = res.percent;
+  const guess = percent >= 85 ? 'solid' : percent >= 50 ? 'shaky' : 'forgot';
+  const gz = view.querySelector('#gradeZone');
+  if (!gz) return;
+  gz.innerHTML = `<p class="autoLine" id="autoLine">بسجّل النتيجة…</p>`
+    + gradeBlock(v, step)
+    + `<div class="card tight" style="margin-top:10px"><button class="btn ghost" id="keepGoing">كمّل</button></div>`;
+  wireGrades(v, step);
+  const verseId = SESSION.next.verseId;
+  try {
+    const out = await sendGrade(verseId, guess, step);
+    AUTOG = { verseId, grade: guess, out, step };
+    const line = view.querySelector('#autoLine');
+    if (line) {
+      line.innerHTML = `اتحفظت: <b>${GRADE_LABEL[guess]}</b> (${toAr(percent)}٪). لو التقدير مش مظبوط، اختار الصح من تحت.`;
+      line.classList.add('saved');
+    }
+    const keep = view.querySelector('#keepGoing');
+    if (keep) keep.addEventListener('click', () => advanceSession(out));
+  } catch (ex) {
+    AUTOG = null;
+    const line = view.querySelector('#autoLine');
+    if (line) {
+      line.innerHTML = `مقدرتش أحفظ التقييم (${esc(ex.message)}). اختار النتيجة بإيدك من تحت.`;
+      line.classList.add('failed');
+    }
+  }
+}
+
 function gradeBlock(v, step) {
   return `<div class="grades" data-step="${step}">
       <button class="grade" data-grade="solid"><b>جبتها</b><small>من غير تعثّر</small></button>
@@ -745,11 +885,15 @@ function wireGrades(v, step) {
   view.querySelectorAll('.grade').forEach((btn) => {
     btn.addEventListener('click', async () => {
       btn.disabled = true;
+      const pick = btn.dataset.grade;
+      // نفس تقييم التطبيق: مفيش داعي نبعته تاني، بنكمّل على طول
+      if (AUTOG && AUTOG.verseId === SESSION.next.verseId && AUTOG.grade === pick && AUTOG.out) {
+        advanceSession(AUTOG.out);
+        return;
+      }
       try {
-        const out = await sendGrade(SESSION.next.verseId, btn.dataset.grade, step);
-        SESSION = { ...SESSION, next: out.next, step: 0, revealed: false };
-        drawSession();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        const out = await sendGrade(SESSION.next.verseId, pick, step);
+        advanceSession(out);
       } catch (ex) {
         btn.disabled = false;
         alert(ex.message);
@@ -770,6 +914,173 @@ function drawDone() {
 }
 
 // ------------------------------------------------------------------ progress
+// ------------------------------------------------------------- وِرد بلس
+let PLUS_STATE = null;
+
+function featureRows(features) {
+  return features.map((f) => `<tr>
+      <td>${esc(f.title)}</td>
+      <td class="freeCol">${esc(f.free)}</td>
+      <td class="plusCol">${esc(f.plus)}</td>
+    </tr>`).join('');
+}
+
+async function renderPlus() {
+  view.innerHTML = `<div class="loading">لحظة…</div>`;
+  let st;
+  try {
+    st = await api(`plus/state?off=${OFF}`);
+  } catch (ex) {
+    view.innerHTML = `<div class="card"><p>${esc(ex.message)}</p><a class="btn ghost" href="#/">رجوع</a></div>`;
+    return;
+  }
+  PLUS_STATE = st;
+
+  if (st.premium) {
+    let reciters = [];
+    try { reciters = (await api('surahs')).reciters || []; } catch (e) { reciters = []; }
+    view.innerHTML = `
+      <h1>وِرد بلس ✓</h1>
+      <p class="muted">حسابك مفتوح على كل حاجة${st.premiumSince ? ` من ${new Date(st.premiumSince).toLocaleDateString('ar-EG')}` : ''}. جزاك الله خير.</p>
+      <div class="card">
+        ${st.features.map((f) => `<div class="plusRow"><b>${esc(f.title)}</b><span>${esc(f.plus)}</span></div>`).join('')}
+      </div>
+      ${reciters.length ? `<div class="card">
+        <b>القارئ</b>
+        <p class="small muted">بيتغير في كل التلاوات اللي بعد كده.</p>
+        <div class="reciterGrid">
+          ${reciters.map((r) => `<button class="reciter ${r.id === st.reciter ? 'on' : ''}" data-rec="${esc(r.id)}">${esc(r.name)}</button>`).join('')}
+        </div>
+        <p class="small" id="recNote"></p>
+      </div>` : ''}
+      <a class="btn ghost" href="#/">رجوع للورد</a>`;
+    view.querySelectorAll('[data-rec]').forEach((b) => b.addEventListener('click', async () => {
+      const note = view.querySelector('#recNote');
+      b.disabled = true;
+      try {
+        await api('reciter', { method: 'POST', body: { id: b.dataset.rec } });
+        view.querySelectorAll('.reciter').forEach((x) => x.classList.remove('on'));
+        b.classList.add('on');
+        ME = { ...ME, reciter: b.dataset.rec };
+        if (note) note.textContent = 'اتحفظ.';
+      } catch (ex) {
+        if (note) note.textContent = ex.message;
+      }
+      b.disabled = false;
+    }));
+    return;
+  }
+
+  const pending = st.pending && st.pending.status === 'pending' ? st.pending : null;
+  view.innerHTML = `
+    <h1>وِرد بلس</h1>
+    <p class="muted">دفعة واحدة، مش اشتراك شهري. بتفتح كل اللي تحت، وبتفضل معاك.</p>
+
+    <div class="priceCard">
+      <div class="priceNum">${toAr(st.price)} <small>جنيه</small></div>
+      <div class="priceNote">دفعة واحدة · بتتفعّل بعد مراجعة التحويل</div>
+    </div>
+
+    <div class="card tight">
+      <table class="plusTable">
+        <thead><tr><th></th><th>مجاني</th><th>بلس</th></tr></thead>
+        <tbody>${featureRows(st.features)}</tbody>
+      </table>
+    </div>
+
+    ${pending ? `
+      <div class="card pendingCard">
+        <b>طلبك وصل ومستني التفعيل.</b>
+        <p>المرجع: ${esc(pending.reference || 'صورة إيصال')} · ${new Date(pending.createdAt).toLocaleString('ar-EG')}</p>
+        <p class="small muted">الطلب بيتفعّل بإيد بعد مراجعة التحويل — مش تلقائي.</p>
+      </div>` : `
+      <div class="card">
+        <h2>١. حوّل ${toAr(st.price)} جنيه على InstaPay</h2>
+        <p class="small">${esc(st.payHandle)}</p>
+        <a class="btn gold" id="payBtn" href="${esc(st.payUrl)}" target="_blank" rel="noopener">ادفع بـInstaPay</a>
+        <p class="small muted">بيفتح صفحة الدفع في تاب جديد. بعد ما تخلص، ارجع هنا واكتب رقم العملية.</p>
+
+        <h2 style="margin-top:22px">٢. اكتب رقم عملية التحويل أو ارفع صورة الإيصال</h2>
+        <label for="refInput">رقم العملية</label>
+        <input id="refInput" placeholder="مثال: 123456789" autocomplete="off">
+        <label for="receiptInput">أو صورة الإيصال</label>
+        <input id="receiptInput" type="file" accept="image/*">
+        <p class="small muted" id="receiptNote"></p>
+        <p class="err" id="plusErr"></p>
+        <button class="btn" id="sendPlus" type="button">أرسل الطلب</button>
+        <p class="small muted">الطلب بيروح للإدارة وتفعيله بيحصل بإيد بعد مراجعة التحويل. مش بيتأكد لوحده.</p>
+      </div>`}
+
+    <a class="btn ghost" href="#/">رجوع</a>`;
+
+  const file = view.querySelector('#receiptInput');
+  let receiptData = '';
+  if (file) {
+    file.addEventListener('change', async () => {
+      const note = view.querySelector('#receiptNote');
+      const f = file.files && file.files[0];
+      receiptData = '';
+      if (!f) { if (note) note.textContent = ''; return; }
+      try {
+        receiptData = await shrinkImage(f);
+        if (note) note.textContent = `اتظبطت: ${Math.round(receiptData.length / 1024)} كيلوبايت`;
+      } catch (e) {
+        if (note) note.textContent = 'مش قادر أقرا الصورة دي. جرّب صورة تانية.';
+      }
+    });
+  }
+
+  const send = view.querySelector('#sendPlus');
+  if (send) {
+    send.addEventListener('click', async () => {
+      const err = view.querySelector('#plusErr');
+      const reference = (view.querySelector('#refInput').value || '').trim();
+      if (!reference && !receiptData) {
+        err.textContent = 'اكتب رقم العملية أو ارفع صورة الإيصال.';
+        return;
+      }
+      send.disabled = true;
+      err.textContent = '';
+      try {
+        await api('plus/request', { method: 'POST', body: { reference, receipt: receiptData } });
+        await renderPlus();
+      } catch (ex) {
+        err.textContent = ex.message;
+        send.disabled = false;
+      }
+    });
+  }
+}
+
+// صورة الإيصال بتتصغّر في الجهاز قبل ما تتبعت، عشان تفضل خفيفة.
+function shrinkImage(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const max = 1000;
+      const scale = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * scale);
+      c.height = Math.round(img.height * scale);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL('image/jpeg', 0.72));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('bad image')); };
+    img.src = url;
+  });
+}
+
+function TOAST(msg) {
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.textContent = msg;
+  document.body.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('show'));
+  setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 300); }, 2600);
+}
+
 async function renderProgress() {
   view.innerHTML = '<div class="loading">لحظة…</div>';
   let p = null;
@@ -799,7 +1110,98 @@ async function renderProgress() {
       <div class="strip">${pips}</div>
       <p class="small muted">الأخضر ثابت، والأصفر محتاج تثبيت، واللي عليه إطار مستني مراجعة النهاردة.</p>
     </div>
+    <div id="detailZone"></div>
     <a class="btn ghost" href="#/">رجوع</a>`;
+  loadProgressDetail();
+}
+
+// التحليل المفصّل لبلس: كل آية وحالتها + سجل الالتزام آخر ٣٠ يوم.
+async function loadProgressDetail() {
+  const zone = view.querySelector('#detailZone');
+  if (!zone) return;
+  if (!(ME && ME.premium)) {
+    zone.innerHTML = `<div class="card">
+        <b>تحليل مفصّل في وِرد بلس</b>
+        <p class="small muted">كل آية وحالتها وعدد مرات المراجعة، وسجل الالتزام آخر ٣٠ يوم.</p>
+        <a class="btn gold" href="#/plus">افتح وِرد بلس</a>
+      </div>`;
+    return;
+  }
+  let d;
+  try { d = await api('progress/detail'); } catch (ex) {
+    zone.innerHTML = `<div class="card small muted">${esc(ex.message)}</div>`;
+    return;
+  }
+  const days = d.days || [];
+  const streak = (() => {
+    let n = 0;
+    const set = new Set(days.filter((x) => x.n > 0).map((x) => x.day));
+    const day = new Date();
+    for (;;) {
+      const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+      if (!set.has(key)) break;
+      n += 1;
+      day.setDate(day.getDate() - 1);
+    }
+    return n;
+  })();
+  zone.innerHTML = `
+    <div class="card">
+      <div class="between"><b>سجل الالتزام</b><span class="muted small">${toAr(streak)} يوم ورا بعض</span></div>
+      <div class="dayStrip">${days.slice(0, 14).reverse().map((x) => `<span class="dayCell ${x.n ? 'on' : ''}" title="${x.day}">${toAr(new Date(x.day).getDate())}</span>`).join('') || '<span class="small muted">لسه مفيش نشاط.</span>'}</div>
+      <p class="small muted">آخر ١٤ يوم. المربع الملوّن يعني يوم فيه مراجعة.</p>
+    </div>
+    <div class="card">
+      <b>تحميل السورة أوفلاين</b>
+      <p class="small muted">بينزّل تلاوة آيات وِردك على الجهاز، تسمعها من غير نت.</p>
+      <button class="btn" id="dlAudio" type="button">حمّل التلاوة (${toAr((d.verses || []).length)} آية)</button>
+      <p class="small" id="dlNote"></p>
+    </div>
+    <div class="card tight">
+      <table class="detailTable">
+        <thead><tr><th>آية</th><th>القوة</th><th>مراجعات</th><th>تعثّرات</th><th>مستنية</th></tr></thead>
+        <tbody>${(d.verses || []).filter((v) => v.introduced).map((v) => `<tr>
+            <td>${toAr(v.ayah)}</td>
+            <td>${toAr(v.strength)}٪</td>
+            <td>${toAr(v.reps)}</td>
+            <td>${toAr(v.lapses)}</td>
+            <td>${v.dueAt ? new Date(v.dueAt).toLocaleDateString('ar-EG') : '—'}</td>
+          </tr>`).join('') || '<tr><td colspan="5" class="muted">لسه مفيش آيات بدأتها.</td></tr>'}</tbody>
+      </table>
+    </div>`;
+
+  const dl = view.querySelector('#dlAudio');
+  if (dl) dl.addEventListener('click', async () => {
+    const note = view.querySelector('#dlNote');
+    dl.disabled = true;
+    try {
+      const p = await api('portion');
+      const urls = (p.verses || []).map((v) => v.audio).filter(Boolean);
+      const cache = await caches.open('wird-media-wird-v2');
+      let done = 0;
+      let ok = 0;
+      for (const u of urls) {
+        try {
+          const hit = await cache.match(u);
+          if (hit) { ok += 1; } else {
+            // الـCDN بيرجّع الصوت كـopaque من غير CORS headers، فبنخزنه زي ما السيرفس وركر بيعمل
+            const r = await fetch(u, { mode: 'no-cors' });
+            if (r && (r.ok || r.type === 'opaque')) { await cache.put(u, r.clone()); ok += 1; }
+          }
+        } catch (e) { /* آية فشلت مش توقف الباقي */ }
+        done += 1;
+        if (note) note.textContent = `نزّلت ${toAr(done)} من ${toAr(urls.length)}…`;
+      }
+      if (note) {
+        note.textContent = ok
+          ? `خلصت — ${toAr(ok)} آية على الجهاز.`
+          : 'مش قادر أنزّل التلاوة دلوقتي. جرّب وانت متصل بالنت.';
+      }
+    } catch (ex) {
+      if (note) note.textContent = ex.message;
+    }
+    dl.disabled = false;
+  });
 }
 
 // ------------------------------------------------------------------ boot
