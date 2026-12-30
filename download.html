@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#16352b">
+<title>حمّل وِرد — تحفيظ على مهلك</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/favicon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+  :root { --paper:#f7f2e7; --ink:#16352b; --gold:#c9a227; --soft:#5c6b62; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font-family:"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif; line-height:1.9; }
+  .wrap { max-width:520px; margin:0 auto; padding:26px 18px 44px; text-align:center; }
+  .icon { width:96px; height:96px; border-radius:24px; box-shadow:0 8px 24px rgba(22,53,43,.18); margin-bottom:14px; }
+  h1 { font-size:26px; margin:6px 0 4px; font-family:"Amiri Quran","Amiri",serif; }
+  .tag { color:var(--soft); font-size:14.5px; margin:0 0 22px; }
+  .btn { display:block; width:100%; border:0; border-radius:14px; padding:15px 18px; font:inherit; font-size:16px; font-weight:700;
+         cursor:pointer; text-decoration:none; margin-bottom:10px; }
+  .btn.primary { background:var(--ink); color:#fff; }
+  .btn.gold { background:var(--gold); color:#16352b; }
+  .btn.ghost { background:transparent; color:var(--ink); border:1.5px solid rgba(22,53,43,.25); }
+  .card { background:#fffdf7; border:1px solid rgba(0,0,0,.07); border-radius:16px; padding:16px; margin:18px 0 0; text-align:right; }
+  .card h2 { font-size:15px; margin:0 0 8px; }
+  .card ol { margin:0; padding-inline-start:20px; font-size:14px; }
+  .card li { margin-bottom:6px; }
+  .note { font-size:12.5px; color:var(--soft); margin-top:14px; }
+  .installed { display:none; font-size:14px; color:#2e7d5b; font-weight:700; margin-bottom:10px; }
+  .offline { font-size:13px; color:var(--soft); margin:2px 0 20px; }
+  .mark { display:inline-flex; align-items:center; gap:8px; color:var(--soft); font-size:12.5px; margin-bottom:16px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <img class="icon" src="/icons/icon-192.png" alt="وِرد" width="96" height="96">
+  <h1>وِرد</h1>
+  <p class="tag">تحفيظ القرآن على مهلك — كل يوم شوية، مش كله مرة واحدة.</p>
+  <p class="offline">بيفتح من غير نت، وتسميعك بيتحفظ ويتزامن أول ما النت يرجع.</p>
+
+  <p class="installed" id="installed">مثبّت عندك بالفعل ✓</p>
+
+  <button class="btn primary" id="installBtn" type="button">ثبّت التطبيق</button>
+  <a class="btn gold" href="/wird.apk" download="wird.apk" id="apkBtn">حمّل التطبيق</a>
+  <a class="btn ghost" href="/">افتح وِرد دلوقتي</a>
+
+  <div class="card" id="steps">
+    <h2 id="stepsTitle">إزاي تثبّته؟</h2>
+    <ol id="stepsList"></ol>
+  </div>
+
+  <p class="note">وِرد — من مشاريع فاطمة عبد الفتاح · <a href="/privacy">سياسة الخصوصية</a> · <a href="/terms">شروط الاستخدام</a></p>
+</div>
+
+<script>
+(function () {
+  var ua = navigator.userAgent || '';
+  var isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var isAndroid = /Android/i.test(ua);
+  var installBtn = document.getElementById('installBtn');
+  var apkBtn = document.getElementById('apkBtn');
+  var stepsTitle = document.getElementById('stepsTitle');
+  var stepsList = document.getElementById('stepsList');
+  var promptEvent = null;
+
+  function steps(title, items) {
+    stepsTitle.textContent = title;
+    stepsList.innerHTML = items.map(function (s) { return '<li>' + s + '</li>'; }).join('');
+  }
+
+  // على الآيفون مفيش ملف أندرويد — نخفي زرار التحميل
+  if (isIOS) {
+    apkBtn.style.display = 'none';
+    steps('التثبيت على الآيفون', [
+      'افتح الصفحة من سفاري (مش من جوه تطبيق تاني).',
+      'دوس زرار المشاركة تحت.',
+      'اختار «إضافة إلى الشاشة الرئيسية» ثم «إضافة».'
+    ]);
+  } else if (isAndroid) {
+    steps('التثبيت على أندرويد', [
+      'من كروم: دوس على «تثبيت التطبيق» فوق، أو من قائمة ⋮ اختار «تثبيت التطبيق».',
+      'لو حابب ملف التطبيق نفسه: دوس «حمّل التطبيق» وسيب الملف يفتح للتثبيت.',
+      'لازم تسمح بالتثبيت من مصدر غير معروف لو الموبايل سألك.'
+    ]);
+  } else {
+    steps('التثبيت على الكمبيوتر', [
+      'من كروم أو إيدج: دوس أيقونة التثبيت في شريط العنوان.',
+      'أو دوس «تثبيت التطبيق» فوق لو ظاهر.',
+      'ملف التطبيق اللي فوق ده لأجهزة أندرويد.'
+    ]);
+  }
+
+  // نسجّل السيرفس وركر هنا كمان، عشان شرط التثبيت يتحقق حتى لو أول زيارة من الصفحة دي
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(function () {});
+  }
+
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    promptEvent = e;
+    installBtn.style.display = 'block';
+  });
+
+  window.addEventListener('appinstalled', function () {
+    document.getElementById('installed').style.display = 'block';
+    installBtn.style.display = 'none';
+  });
+
+  if (window.matchMedia('(display-mode: standalone)').matches || navigator.standalone) {
+    document.getElementById('installed').style.display = 'block';
+    installBtn.style.display = 'none';
+  }
+
+  installBtn.addEventListener('click', async function () {
+    if (!promptEvent) {
+      document.getElementById('steps').scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+    promptEvent.prompt();
+    var choice = await promptEvent.userChoice;
+    promptEvent = null;
+    if (choice && choice.outcome === 'accepted') {
+      document.getElementById('installed').style.display = 'block';
+      installBtn.style.display = 'none';
+    }
+  });
+})();
+</script>
+</body>
+</html>
