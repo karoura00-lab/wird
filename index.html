@@ -61,11 +61,11 @@ window.renderDlbar = function (ua) {
     hint.textContent = 'من سفاري: مشاركة ← إضافة إلى الشاشة الرئيسية.';
   } else if (isAndroid) {
     btn.style.display = '';
-    btn.textContent = 'حمّل التطبيق (APK)';
+    btn.textContent = 'حمّل التطبيق';
     hint.textContent = 'أو ثبّته من المتصفح: كروم ← إضافة إلى الشاشة الرئيسية.';
   } else {
     btn.style.display = '';
-    btn.textContent = 'حمّل التطبيق (APK)';
+    btn.textContent = 'حمّل التطبيق';
     hint.textContent = 'ملف أندرويد. على الآيفون: من سفاري ← مشاركة ← إضافة إلى الشاشة الرئيسية.';
   }
   return { android: isAndroid, ios: isIOS };
