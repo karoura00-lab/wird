@@ -96,15 +96,12 @@ function tabsBar() {
   return `<div class="tabs">
       <button class="tab ${tab === 'users' ? 'on' : ''}" data-tab="users">المستخدمين</button>
       <button class="tab ${tab === 'plus' ? 'on' : ''}" data-tab="plus">طلبات بلس</button>
-      <button class="tab ${tab === 'resets' ? 'on' : ''}" data-tab="resets">استرجاع الباسورد</button>
     </div>`;
 }
 function wireTabs() {
   view.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => {
     tab = b.dataset.tab;
-    if (tab === 'plus') loadPlus();
-    else if (tab === 'resets') loadResets();
-    else load();
+    if (tab === 'plus') loadPlus(); else load();
   }));
 }
 
@@ -130,12 +127,13 @@ async function loadPlus(status = 'pending') {
     </div>
     <div class="wrap">
       <table>
-        <thead><tr><th>الإيميل</th><th>وقت الطلب</th><th>المبلغ</th><th>المرجع</th><th>الإيصال</th><th>الحالة</th><th></th></tr></thead>
+        <thead><tr><th>الإيميل</th><th>وقت الطلب</th><th>المبلغ</th><th>المُرسل</th><th>المرجع</th><th>الإيصال</th><th>الحالة</th><th></th></tr></thead>
         <tbody>
           ${data.requests.map((r) => `<tr>
             <td class="email">${esc(r.email)}</td>
             <td>${fmt(r.createdAt)}</td>
             <td>${r.amount}</td>
+            <td>${esc(r.senderName || '—')}<br><span class="email" dir="ltr">${esc(r.senderPhone || '')}</span></td>
             <td>${esc(r.reference || '—')}</td>
             <td>${r.receipt ? `<a href="#" data-receipt="${r.id}" class="seeReceipt">شوف الصورة</a>` : '—'}</td>
             <td>${r.status === 'active' ? 'مفعّل' : r.status === 'rejected' ? 'مرفوض' : 'مستني'}</td>
@@ -171,43 +169,6 @@ async function loadPlus(status = 'pending') {
     const id = a.dataset.receipt;
     view.querySelector('#receiptBox').innerHTML =
       `<div class="card"><img src="/api/admin/plus/receipt?id=${id}" alt="إيصال" style="max-width:100%;border-radius:12px"></div>`;
-  }));
-}
-
-async function loadResets() {
-  view.innerHTML = '<div class="loading">لحظة…</div>';
-  let data;
-  try {
-    data = await api('/api/admin/resets');
-  } catch (ex) {
-    if (ex.status === 401) return loginScreen();
-    view.innerHTML = `<div class="card">${esc(ex.message)}</div>`;
-    return;
-  }
-  view.innerHTML = `
-    <h1>استرجاع الباسورد</h1>
-    ${tabsBar()}
-    <div class="card tight small ${data.mailReady ? 'muted' : ''}">
-      ${data.mailReady
-        ? 'الإرسال بالإيميل مظبوط — اللينكات بتروح للمستخدم على طول، واللي تحت للاحتياط.'
-        : 'الإرسال بالإيميل لسه مش مظبوط (محتاج مزوّد إيميل). لحد ما يشتغل، اللينك بيظهر هنا وتقدر تبعته للمستخدم بنفسك.'}
-    </div>
-    <div class="wrap">
-      <table>
-        <thead><tr><th>الإيميل</th><th>وقت الطلب</th><th>صالح لحد</th><th>اللينك</th></tr></thead>
-        <tbody>
-          ${data.resets.map((r) => `<tr>
-            <td class="email">${esc(r.email)}</td>
-            <td>${fmt(r.createdAt)}</td>
-            <td>${fmt(r.expiresAt)}</td>
-            <td><button class="btn ghost small copyLink" data-link="${esc(r.link)}">انسخ اللينك</button></td>
-          </tr>`).join('') || '<tr><td colspan="4" class="muted">مفيش طلبات استرجاع.</td></tr>'}
-        </tbody>
-      </table>
-    </div>`;
-  wireTabs();
-  view.querySelectorAll('.copyLink').forEach((b) => b.addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(b.dataset.link); b.textContent = 'اتنسخ'; } catch (e) { b.textContent = b.dataset.link.slice(0, 28) + '…'; }
   }));
 }
 
