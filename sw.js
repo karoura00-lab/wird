@@ -1,6 +1,6 @@
 // وِرد service worker: the app opens without a connection, keeps the Quran text
 // of the current portion on the device, and lets a session be recorded offline.
-const VERSION = 'wird-v2';
+const VERSION = 'wird-v3';
 const SHELL = `wird-shell-${VERSION}`;
 const DATA = `wird-data-${VERSION}`;
 const MEDIA = `wird-media-${VERSION}`;
@@ -131,6 +131,12 @@ self.addEventListener('fetch', (event) => {
       const shell = await caches.open(SHELL);
       return (await shell.match(req)) || new Response('', { status: 504 });
     }));
+    return;
+  }
+  // ملفات الكود بتتجاب من الشبكة الأول، عشان أي نشر جديد يبان من أول فتحة،
+  // والكاش بيبقى احتياطي وقت مفيش نت بس.
+  if (/\/(app\.js|styles\.css|index\.html|admin\.html|download\.html)$/.test(url.pathname)) {
+    event.respondWith(networkFirst(req, SHELL).catch(() => new Response('', { status: 504 })));
     return;
   }
   event.respondWith(cacheFirst(req, SHELL).catch(() => new Response('', { status: 504 })));

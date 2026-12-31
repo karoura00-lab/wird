@@ -294,8 +294,7 @@ function urlB64ToUint8Array(base64) {
 async function reminderCard() {
   if (!PUSH_ON()) {
     return `<div class="card tight"><b>تذكير يومي</b>
-            <a class="btn ghost" href="/api/auth/google/start" style="display:block;text-align:center;margin:10px 0">الدخول بحساب جوجل</a>
-<p class="small muted">المتصفح ده مش بيدعم الإشعارات. على أندرويد كروم بيفتح التطبيق من غير نت، وبعد تثبيته بيشتغل التذكير.</p></div>`;
+      <p class="small muted">المتصفح ده مش بيدعم الإشعارات. على أندرويد كروم بيفتح التطبيق من غير نت، وبعد تثبيته بيشتغل التذكير.</p></div>`;
   }
   let state = { subscribed: false, time: null };
   try { state = await api('push/state'); } catch {}
@@ -499,6 +498,7 @@ function renderAuth(mode) {
       <p class="err" id="err"></p>
       <button class="btn" type="submit">${signup ? 'اعمل الحساب' : 'ادخل'}</button>
     </form>
+    <a class="btn ghost" href="/api/auth/google/start" style="display:block;text-align:center;margin:10px 0">الدخول بحساب جوجل</a>
     <p class="small muted">
       ${signup ? 'عندك حساب؟ <a href="#/signin">ادخل</a>' : 'ما عندكش حساب؟ <a href="#/signup">اعمل حساب</a>'}
     </p>
@@ -1219,8 +1219,16 @@ async function loadProgressDetail() {
 
 // ------------------------------------------------------------------ boot
 if ('serviceWorker' in navigator) {
+  // لو النسخة الجديدة من الـservice worker خدت مكان القديمة، نعمل تحديث مرة واحدة
+  // عشان الصفحة تفتح على الكود الجديد من غير ما المستخدم يعمل حاجة.
+  let swReloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (swReloaded) return;
+    swReloaded = true;
+    location.reload();
+  });
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    navigator.serviceWorker.register('/sw.js').then((reg) => reg.update()).catch(() => {});
   });
 }
 window.addEventListener('beforeinstallprompt', (e) => {
