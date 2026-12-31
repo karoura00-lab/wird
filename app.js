@@ -294,7 +294,8 @@ function urlB64ToUint8Array(base64) {
 async function reminderCard() {
   if (!PUSH_ON()) {
     return `<div class="card tight"><b>تذكير يومي</b>
-      <p class="small muted">المتصفح ده مش بيدعم الإشعارات. على أندرويد كروم بيفتح التطبيق من غير نت، وبعد تثبيته بيشتغل التذكير.</p></div>`;
+            <a class="btn ghost" href="/api/auth/google/start" style="display:block;text-align:center;margin:10px 0">الدخول بحساب جوجل</a>
+<p class="small muted">المتصفح ده مش بيدعم الإشعارات. على أندرويد كروم بيفتح التطبيق من غير نت، وبعد تثبيته بيشتغل التذكير.</p></div>`;
   }
   let state = { subscribed: false, time: null };
   try { state = await api('push/state'); } catch {}

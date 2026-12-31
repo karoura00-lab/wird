@@ -2,6 +2,7 @@
 // scoped to the signed-in user, and the engine decides what comes next.
 import crypto from 'node:crypto';
 import { q, one, ensureSchema } from '../lib/db.js';
+import { googleConfigured, authUrl, exchangeCode, redirectUri, GOOGLE_STATE_COOKIE } from '../lib/google.js';
 import {
   surahList, surah, surahShort, verse, basmala, reciter, schedule, buildNext, progressSummary, toAr, RECITERS,
 } from '../lib/engine.js';
@@ -124,6 +125,66 @@ export default async function handler(req, res) {
   try {
     await ensureSchema();
 
+    // ------------------------------------------------- الدخول بحساب جوجل
+    if (route === 'auth/google/start' && method === 'GET') {
+      if (!googleConfigured()) return fail(res, 503, 'الدخول بجوجل مش مظبوط');
+      const state = crypto.randomBytes(16).toString('hex');
+      const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+      res.setHeader('Set-Cookie', `${GOOGLE_STATE_COOKIE}=${state}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600${secure}`);
+      res.statusCode = 302;
+      res.setHeader('Location', authUrl(redirectUri(req), state));
+      return res.end();
+    }
+
+    if (route === 'auth/google/callback' && method === 'GET') {
+      if (!googleConfigured()) return fail(res, 503, 'الدخول بجوجل مش مظبوط');
+      if (url.searchParams.get('error')) {
+        res.statusCode = 302;
+        res.setHeader('Location', '/?google=cancelled');
+        return res.end();
+      }
+      const state = String(url.searchParams.get('state') || '');
+      const saved = parseCookies(req.headers.cookie)[GOOGLE_STATE_COOKIE] || '';
+      if (!state || state !== saved) return fail(res, 400, 'الطلب ده انتهت صلاحيته، جرّب تدخل تاني');
+      const code = String(url.searchParams.get('code') || '');
+      if (!code) return fail(res, 400, 'جوجل مارجّعش كود');
+      let info;
+      try {
+        info = await exchangeCode(code, redirectUri(req));
+      } catch {
+        return fail(res, 502, 'جوجل مردّش، جرّب تاني');
+      }
+      if (!info.sub || !info.email || !info.emailVerified) return fail(res, 400, 'الإيميل ده مش متأكد عند جوجل');
+      let user = await one('SELECT id, email, name FROM users WHERE google_sub = $1', [info.sub]);
+      if (!user) {
+        const byEmail = await one('SELECT id, email, name FROM users WHERE lower(email) = $1', [info.email]);
+        if (byEmail) {
+          await q('UPDATE users SET google_sub = $1 WHERE id = $2', [info.sub, byEmail.id]);
+          user = byEmail;
+        } else {
+          user = await one(
+            `INSERT INTO users (email, name, password_hash, google_sub) VALUES ($1,$2,NULL,$3)
+             ON CONFLICT (email) DO UPDATE SET google_sub = EXCLUDED.google_sub
+             RETURNING id, email, name`,
+            [info.email, info.name || info.email.split('@')[0], info.sub]
+          );
+        }
+      }
+      const token = crypto.randomBytes(32).toString('hex');
+      const expires = new Date(Date.now() + MAX_AGE * 1000);
+      await q('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1,$2,$3)',
+        [hashToken(token), user.id, expires]);
+      const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+      res.setHeader('Set-Cookie', [
+        `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${MAX_AGE}${secure}`,
+        `${GOOGLE_STATE_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`,
+      ]);
+      res.statusCode = 302;
+      res.setHeader('Location', '/');
+      return res.end();
+    }
+
+
     if (route === 'signup' && method === 'POST') {
       const b = await readBody(req);
       const email = String(b.email || '').trim().toLowerCase();
@@ -151,6 +212,7 @@ export default async function handler(req, res) {
       const email = String(b.email || '').trim().toLowerCase();
       const user = await one('SELECT id, email, name, password_hash, premium, reciter FROM users WHERE email = $1', [email]);
       if (!user) return fail(res, 401, 'الإيميل أو الباسورد غلط');
+      if (!user.password_hash) return fail(res, 401, 'الإيميل ده متسجل بجوجل — ادخل بجوجل');
       const [salt, stored] = String(user.password_hash).split(':');
       if (!safeEqual(await hashPassword(String(b.password || ''), salt), stored)) {
         return fail(res, 401, 'الإيميل أو الباسورد غلط');
