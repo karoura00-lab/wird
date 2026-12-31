@@ -125,6 +125,46 @@ export default async function handler(req, res) {
   try {
     await ensureSchema();
 
+    // ------------------------------------------------- دخول موحّد من الـhub
+    if (route === 'auth/sso' && method === 'GET') {
+      const ssoToken = String(url.searchParams.get('t') || '');
+      const nextPath = String(url.searchParams.get('next') || '/');
+      if (!ssoToken) return fail(res, 400, 'التوكن ناقص');
+      const hub = process.env.HUB_URL || 'https://karoura-apps.vercel.app';
+      let info = null;
+      try {
+        const r = await fetch(`${hub}/api/sso/consume`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ t: ssoToken }),
+        });
+        if (r.ok) info = await r.json();
+      } catch (e) {}
+      if (!info || !info.email) return fail(res, 401, 'اللينك ده مش صالح — ادخل من صفحة الحساب تاني');
+      const ssoEmail = String(info.email).toLowerCase();
+      let ssoUser = await one('SELECT id, email, name FROM users WHERE lower(email) = $1', [ssoEmail]);
+      if (!ssoUser) {
+        ssoUser = await one(
+          `INSERT INTO users (email, name, password_hash) VALUES ($1,$2,NULL)
+           ON CONFLICT (email) DO UPDATE SET name = users.name
+           RETURNING id, email, name`,
+          [ssoEmail, String(info.name || ssoEmail.split('@')[0]).slice(0, 80)]
+        );
+      }
+      const ssoSession = crypto.randomBytes(32).toString('hex');
+      const ssoExpires = new Date(Date.now() + MAX_AGE * 1000);
+      await q('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1,$2,$3)',
+        [hashToken(ssoSession), ssoUser.id, ssoExpires]);
+      res.setHeader('Set-Cookie',
+        `${COOKIE}=${ssoSession}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${MAX_AGE}${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`);
+      const safeNext = nextPath.startsWith('/') && !nextPath.startsWith('//') ? nextPath : '/';
+      res.statusCode = 302;
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Location', safeNext);
+      return res.end();
+    }
+
+
     // ------------------------------------------------- الدخول بحساب جوجل
     if (route === 'auth/google/start' && method === 'GET') {
       if (!googleConfigured()) return fail(res, 503, 'الدخول بجوجل مش مظبوط');
@@ -144,7 +184,7 @@ export default async function handler(req, res) {
         return res.end();
       }
       const state = String(url.searchParams.get('state') || '');
-      const saved = parseCookies(req.headers.cookie)[GOOGLE_STATE_COOKIE] || '';
+      const saved = cookies(req.headers.cookie)[GOOGLE_STATE_COOKIE] || '';
       if (!state || state !== saved) return fail(res, 400, 'الطلب ده انتهت صلاحيته، جرّب تدخل تاني');
       const code = String(url.searchParams.get('code') || '');
       if (!code) return fail(res, 400, 'جوجل مارجّعش كود');

@@ -499,6 +499,7 @@ function renderAuth(mode) {
       <button class="btn" type="submit">${signup ? 'اعمل الحساب' : 'ادخل'}</button>
     </form>
     <a class="btn ghost" href="/api/auth/google/start" style="display:block;text-align:center;margin:10px 0">الدخول بحساب جوجل</a>
+    <a class="btn ghost" href="https://karoura-apps.vercel.app/?app=wird" style="display:block;text-align:center;margin:10px 0">دخول بحساب واحد لكل التطبيقات</a>
     <p class="small muted">
       ${signup ? 'عندك حساب؟ <a href="#/signin">ادخل</a>' : 'ما عندكش حساب؟ <a href="#/signup">اعمل حساب</a>'}
     </p>
