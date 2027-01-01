@@ -248,7 +248,7 @@ export default async function handler(req, res) {
       await q('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1,$2,$3)',
         [hashToken(token), user.id, new Date(Date.now() + MAX_AGE * 1000)]);
       res.setHeader('Set-Cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${MAX_AGE}${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`);
-      return json(res, 201, { user: { id: Number(user.id), email: user.email, name: user.name, premium: !!user.premium, reciter: user.reciter || 'ar.alafasy' } });
+      return json(res, 201, { token, user: { id: Number(user.id), email: user.email, name: user.name, premium: !!user.premium, reciter: user.reciter || 'ar.alafasy' } });
     }
 
     if (route === 'signin' && method === 'POST') {
@@ -266,6 +266,7 @@ export default async function handler(req, res) {
         [hashToken(token), user.id, new Date(Date.now() + MAX_AGE * 1000)]);
       res.setHeader('Set-Cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${MAX_AGE}${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`);
       return json(res, 200, {
+        token,
         user: {
           id: Number(user.id), email: user.email, name: user.name,
           premium: !!user.premium, reciter: user.reciter || 'ar.alafasy',
