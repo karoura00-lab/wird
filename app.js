@@ -415,6 +415,7 @@ function setNav() {
       ME = null;
       SESSION = null;
       try { localStorage.removeItem('wird:me'); } catch {}
+      try { window.hideDlbar && window.hideDlbar(); } catch {}
       if (location.hash === '#/signin') render();
       else go('#/signin');
     });
@@ -469,6 +470,8 @@ function stopListening() {
 
 async function render() {
   stopListening();
+  // بار التحميل يتبع الحالة: ظاهر لمين داخل، ومخفي على شاشة الدخول.
+  try { window.showDlbar && window.showDlbar(); } catch (e) {}
   const route = (location.hash || '#/').replace('#', '') || '/';
   if (route === '/signin') return renderAuth('signin');
   if (route === '/signup') return renderAuth('signup');
@@ -545,6 +548,7 @@ async function renderHome() {
   }
   ME = state.user;
   setNav();
+  try { window.showDlbar && window.showDlbar(); } catch (e) {}
   if (online()) refreshPortion();
 
   if (!state.plan) {
@@ -842,7 +846,9 @@ function advanceSession(out) {
   AUTOG = null;
   SESSION = { ...SESSION, next: out.next, step: 0, revealed: false };
   drawSession();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  let reduce = false;
+  try { reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
+  window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
 }
 
 async function autoGrade(v, step, res) {
@@ -886,18 +892,32 @@ function gradeBlock(v, step) {
 function wireGrades(v, step) {
   view.querySelectorAll('.grade').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      btn.disabled = true;
+      // ضغطة واحدة بس: من غير كده لمسة على اتنين أزرار بتسجّل تقييم غلط
+      if (view.querySelector('.grade.picked')) return;
       const pick = btn.dataset.grade;
+      btn.classList.add('picked');
+      view.querySelectorAll('.grade').forEach((b) => {
+        b.disabled = true;
+        if (b !== btn) b.classList.add('other');
+      });
+      // وقفة قصيرة عشان تشوف اللي اخترته قبل ما الآية اللي بعدها تاخد الشاشة
+      const hold = () => new Promise((r) => setTimeout(r, 420));
       // نفس تقييم التطبيق: مفيش داعي نبعته تاني، بنكمّل على طول
       if (AUTOG && AUTOG.verseId === SESSION.next.verseId && AUTOG.grade === pick && AUTOG.out) {
+        await hold();
         advanceSession(AUTOG.out);
         return;
       }
       try {
         const out = await sendGrade(SESSION.next.verseId, pick, step);
+        await hold();
         advanceSession(out);
       } catch (ex) {
-        btn.disabled = false;
+        btn.classList.remove('picked');
+        view.querySelectorAll('.grade').forEach((b) => {
+          b.disabled = false;
+          b.classList.remove('other');
+        });
         alert(ex.message);
       }
     });
@@ -1108,9 +1128,9 @@ async function renderProgress() {
     return;
   }
 
-  const pips = p.verses.map((v) => {
+  const pips = p.verses.map((v, i) => {
     const cls = !v.introduced ? '' : v.solid ? 'solid' : v.strength >= 25 ? 'shaky' : 'due';
-    return `<span class="pip ${cls}" title="آية ${toAr(v.ayah)}">${toAr(v.ayah)}</span>`;
+    return `<span class="pip ${cls}" style="animation-delay:${Math.min(i * 14, 260)}ms" title="آية ${toAr(v.ayah)}">${toAr(v.ayah)}</span>`;
   }).join('');
 
   view.innerHTML = `
@@ -1259,6 +1279,7 @@ window.addEventListener('online', async () => {
     refreshPortion();
   }
   setNav();
+  try { window.showDlbar && window.showDlbar(); } catch (e) {}
   render();
 })();
 

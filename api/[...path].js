@@ -59,12 +59,7 @@ function safeEqual(a, b) {
 }
 
 async function currentUser(req) {
-  // Browsers use the HttpOnly cookie. The React Native app has no cookie jar,
-  // so it sends the same session token as a Bearer header. Both resolve to the
-  // same sessions row; the cookie path is untouched.
-  const auth = String(req.headers.authorization || '');
-  const bearer = /^Bearer\s+([A-Fa-f0-9]{64})$/.exec(auth.trim());
-  const token = cookies(req.headers.cookie)[COOKIE] || (bearer ? bearer[1] : null);
+  const token = cookies(req.headers.cookie)[COOKIE];
   if (!token) return null;
   return one(
     `SELECT u.id, u.email, u.name, u.premium, u.premium_since, u.reciter
@@ -124,6 +119,7 @@ export default async function handler(req, res) {
 
   try {
     await ensureSchema();
+
 
     // ------------------------------------------------- دخول موحّد من الـhub
     if (route === 'auth/sso' && method === 'GET') {
@@ -220,9 +216,12 @@ export default async function handler(req, res) {
         `${GOOGLE_STATE_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`,
       ]);
       res.statusCode = 302;
-      res.setHeader('Location', '/');
+      res.setHeader('Location', '/#/dashboard');
       return res.end();
     }
+
+
+    // ------------------------------------------------------------------ أدمن
 
 
     if (route === 'signup' && method === 'POST') {
@@ -244,7 +243,7 @@ export default async function handler(req, res) {
       await q('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1,$2,$3)',
         [hashToken(token), user.id, new Date(Date.now() + MAX_AGE * 1000)]);
       res.setHeader('Set-Cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${MAX_AGE}${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`);
-      return json(res, 201, { token, user: { id: Number(user.id), email: user.email, name: user.name, premium: !!user.premium, reciter: user.reciter || 'ar.alafasy' } });
+      return json(res, 201, { user: { id: Number(user.id), email: user.email, name: user.name, premium: !!user.premium, reciter: user.reciter || 'ar.alafasy' } });
     }
 
     if (route === 'signin' && method === 'POST') {
@@ -262,7 +261,6 @@ export default async function handler(req, res) {
         [hashToken(token), user.id, new Date(Date.now() + MAX_AGE * 1000)]);
       res.setHeader('Set-Cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${MAX_AGE}${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`);
       return json(res, 200, {
-        token,
         user: {
           id: Number(user.id), email: user.email, name: user.name,
           premium: !!user.premium, reciter: user.reciter || 'ar.alafasy',
@@ -271,9 +269,7 @@ export default async function handler(req, res) {
     }
 
     if (route === 'signout' && method === 'POST') {
-      const auth = String(req.headers.authorization || '');
-      const bearer = /^Bearer\s+([A-Fa-f0-9]{64})$/.exec(auth.trim());
-      const token = cookies(req.headers.cookie)[COOKIE] || (bearer ? bearer[1] : null);
+      const token = cookies(req.headers.cookie)[COOKIE];
       if (token) await q('DELETE FROM sessions WHERE token_hash = $1', [hashToken(token)]);
       res.setHeader('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
       return json(res, 200, { ok: true });

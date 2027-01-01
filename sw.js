@@ -1,6 +1,6 @@
 // وِرد service worker: the app opens without a connection, keeps the Quran text
 // of the current portion on the device, and lets a session be recorded offline.
-const VERSION = 'wird-v3';
+const VERSION = 'wird-v4';
 const SHELL = `wird-shell-${VERSION}`;
 const DATA = `wird-data-${VERSION}`;
 const MEDIA = `wird-media-${VERSION}`;

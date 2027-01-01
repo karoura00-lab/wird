@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#16352b">
-<title>وِرد — تحفيظ القرآن على مهلك</title>
+<title>وِرد — تطبيق حفظ القرآن والتسميع اليومي</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icons/favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
@@ -12,6 +12,25 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="وِرد">
 <link rel="stylesheet" href="/styles.css">
+<!-- seo:start -->
+<link rel="canonical" href="https://wird-iota-ten.vercel.app/">
+<meta name="robots" content="index,follow,max-image-preview:large">
+<meta name="google-site-verification" content="C4CU2_xba3-KC_x9Ez7nqOafphCXwdh7pR330cDI-2s">
+<meta name="description" content="تطبيق حفظ القرآن: تلاوة وتسميع كل يوم على مهلك، وتكمّل من المكان اللي وقفت فيه. بيفتح من غير نت، وتسميعك بيتحفظ ويتزامن أول ما النت يرجع.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="وِرد">
+<meta property="og:locale" content="ar_AR">
+<meta property="og:title" content="وِرد — تطبيق حفظ القرآن والتسميع اليومي">
+<meta property="og:description" content="تطبيق حفظ القرآن: تلاوة وتسميع كل يوم على مهلك، وتكمّل من المكان اللي وقفت فيه. بيفتح من غير نت، وتسميعك بيتحفظ ويتزامن أول ما النت يرجع.">
+<meta property="og:url" content="https://wird-iota-ten.vercel.app/">
+<meta property="og:image" content="https://wird-iota-ten.vercel.app/icons/icon-512.png">
+<meta property="og:image:alt" content="أيقونة وِرد">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="وِرد — تطبيق حفظ القرآن والتسميع اليومي">
+<meta name="twitter:description" content="تطبيق حفظ القرآن: تلاوة وتسميع كل يوم على مهلك، وتكمّل من المكان اللي وقفت فيه. بيفتح من غير نت، وتسميعك بيتحفظ ويتزامن أول ما النت يرجع.">
+<meta name="twitter:image" content="https://wird-iota-ten.vercel.app/icons/icon-512.png">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"وِرد","alternateName":"Wird","description":"تطبيق حفظ القرآن: تلاوة وتسميع كل يوم على مهلك، وتكمّل من المكان اللي وقفت فيه. بيفتح من غير نت، وتسميعك بيتحفظ ويتزامن أول ما النت يرجع.","url":"https://wird-iota-ten.vercel.app/","image":"https://wird-iota-ten.vercel.app/icons/icon-512.png","applicationCategory":"EducationalApplication","operatingSystem":"Android, iOS, Web","inLanguage":"ar","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"EGP","availability":"https://schema.org/InStock"},"author":{"@type":"Person","name":"فاطمة عبد الفتاح","url":"https://karoura-apps.vercel.app/"},"publisher":{"@type":"Person","name":"فاطمة عبد الفتاح","url":"https://karoura-apps.vercel.app/"}}</script>
+<!-- seo:end -->
 </head>
 <body>
 <div id="dlbar" class="dlbar" hidden>
@@ -72,15 +91,27 @@ window.renderDlbar = function (ua) {
 };
 
 (function () {
-  try {
-    if (localStorage.getItem('wird:dlbar') === 'closed') return;
-  } catch (e) {}
-  window.renderDlbar();
-  document.getElementById('dlbar').hidden = false;
+  // بار التحميل بيظهر بس لمين داخل بالفعل — شاشة الدخول بتفضل نضيقة.
+  window.showDlbar = function () {
+    var bar = document.getElementById('dlbar');
+    if (!bar) return;
+    try { if (localStorage.getItem('wird:dlbar') === 'closed') { bar.hidden = true; return; } } catch (e) {}
+    var signedIn = false;
+    try { signedIn = !!localStorage.getItem('wird:me'); } catch (e) {}
+    // مش داخل؟ البار يتشال — شاشة الدخول تفضل نضيقة حتى لو كان داخل قبل كده وخرج.
+    if (!signedIn) { bar.hidden = true; return; }
+    window.renderDlbar();
+    bar.hidden = false;
+  };
+  window.hideDlbar = function () {
+    var bar = document.getElementById('dlbar');
+    if (bar) bar.hidden = true;
+  };
   document.getElementById('dlbarX').addEventListener('click', function () {
     document.getElementById('dlbar').hidden = true;
     try { localStorage.setItem('wird:dlbar', 'closed'); } catch (e) {}
   });
+  window.showDlbar();
 })();
 </script>
 <script src="/app.js" type="module"></script>

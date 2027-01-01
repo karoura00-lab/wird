@@ -396,3 +396,56 @@ input:focus, select:focus { outline: 2px solid var(--gold); outline-offset: 1px;
   border-radius: 999px; text-decoration: none; white-space: nowrap; }
 .dlbarX { background: transparent; border: 0; color: inherit; font-size: 22px; line-height: 1;
   opacity: .7; cursor: pointer; padding: 0 2px; }
+
+/* ---------------------------------------------------------------- حركة هادية
+   وِرد بيهدي مش بينطّ: كل حاجة بتدخل في نص ثانية، ومفيش ارتداد ولا لون جديد.
+   وكل الحركة بتقف لو المستخدم طالب تقليل الحركة من إعدادات جهازه. */
+.btn, .grade, .audioBtn, .pip, .stepDot, .dlbarBtn, .dlbarX, .reciter {
+  transition: transform .16s ease, background-color .2s ease, border-color .2s ease,
+              color .2s ease, box-shadow .2s ease;
+}
+.btn:active, .grade:active, .audioBtn:active, .reciter:active { transform: scale(.985); }
+.btn:focus-visible, .grade:focus-visible, .audioBtn:focus-visible, a:focus-visible,
+summary:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+/* اختيار التقييم بيبان قبل ما الشاشة تتغيّر */
+.grade.picked { border-color: var(--gold); background: #fbf6ea; box-shadow: 0 0 0 2px rgba(176, 141, 79, .22); }
+.grade.picked::after { content: '✓'; color: var(--gold); font-weight: 700; }
+.grade.other { opacity: .55; }
+
+/* كشف الآية المخبّية بيهدى بدل ما يفزّ */
+.veil .ayah { transition: filter .5s ease, opacity .5s ease; }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* كل خطوة بتدخل بهدوء — بتحسّ إنك اتنقلت لخطوة، مش إن نفس الشاشة اتغيّرت */
+  main > * { animation: wirdIn .4s cubic-bezier(.22, .61, .36, 1) both; }
+  @keyframes wirdIn { from { opacity: 0; transform: translateY(8px); } }
+  .ayahCard { animation: wirdCard .55s cubic-bezier(.22, .61, .36, 1) both; }
+  @keyframes wirdCard { from { opacity: 0; transform: translateY(10px) scale(.996); } }
+  .stepDot.done { animation: wirdPip .3s ease-out both; }
+  .stepDot.now { animation: wirdNow 1.8s ease-in-out infinite; }
+  @keyframes wirdNow { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
+  /* مربعات الآيات بتظهر ورا بعضها */
+  .pip { animation: wirdPip .34s cubic-bezier(.22, .61, .36, 1) both; }
+  @keyframes wirdPip { from { opacity: 0; transform: scale(.8); } }
+  /* التلاوة شغّالة: هالة خفيفة حول الزرار */
+  .audioBtn.playing { animation: wirdPlay 2s ease-in-out infinite; }
+  @keyframes wirdPlay {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(176, 141, 79, .35); }
+    50% { box-shadow: 0 0 0 7px rgba(176, 141, 79, 0); }
+  }
+  .grade.picked { animation: wirdPick .3s ease-out; }
+  @keyframes wirdPick { from { transform: scale(.99); } 50% { transform: scale(1.012); } to { transform: scale(1); } }
+  .autoLine.saved { animation: wirdIn .3s ease-out both; }
+  .dlbar { animation: wirdBar .45s ease-out both; }
+  @keyframes wirdBar { from { opacity: 0; transform: translateY(-100%); } }
+}
+
+/* على الموبايل الضيّق: صف الأزرار فوق كان بيزنق اسم التطبيق في سطرين */
+.brandText small { white-space: nowrap; }
+@media (max-width: 480px) {
+  .top { padding: 10px 14px 8px; gap: 8px; }
+  .brandText b { font-size: 20px; }
+  #nav { gap: 4px; }
+  #nav .btn.small { padding: 6px 9px; font-size: 12.5px; min-height: 34px; }
+}
