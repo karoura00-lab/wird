@@ -59,7 +59,12 @@ function safeEqual(a, b) {
 }
 
 async function currentUser(req) {
-  const token = cookies(req.headers.cookie)[COOKIE];
+  // Browsers use the HttpOnly cookie. The React Native app has no cookie jar,
+  // so it sends the same session token as a Bearer header. Both resolve to the
+  // same sessions row; the cookie path is untouched.
+  const auth = String(req.headers.authorization || '');
+  const bearer = /^Bearer\s+([A-Fa-f0-9]{64})$/.exec(auth.trim());
+  const token = cookies(req.headers.cookie)[COOKIE] || (bearer ? bearer[1] : null);
   if (!token) return null;
   return one(
     `SELECT u.id, u.email, u.name, u.premium, u.premium_since, u.reciter
@@ -269,7 +274,9 @@ export default async function handler(req, res) {
     }
 
     if (route === 'signout' && method === 'POST') {
-      const token = cookies(req.headers.cookie)[COOKIE];
+      const auth = String(req.headers.authorization || '');
+      const bearer = /^Bearer\s+([A-Fa-f0-9]{64})$/.exec(auth.trim());
+      const token = cookies(req.headers.cookie)[COOKIE] || (bearer ? bearer[1] : null);
       if (token) await q('DELETE FROM sessions WHERE token_hash = $1', [hashToken(token)]);
       res.setHeader('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
       return json(res, 200, { ok: true });
